@@ -125,6 +125,7 @@ export function showScreen(id: ScreenId, data: {
       s.appendChild(btn('New Game', h.onNewGame));
       if (h.onContinue) s.appendChild(btn('Continue', h.onContinue));
       s.appendChild(btn('Skirmish', h.onSkirmish));
+      s.appendChild(btn('Save Game', h.onSave));
       s.appendChild(btn('Load Game', h.onLoad));
       s.appendChild(btn('Help', h.onHelp));
       s.appendChild(btn('Options', h.onOptions));
@@ -215,13 +216,21 @@ export function showScreen(id: ScreenId, data: {
       const spd = document.createElement('div'); spd.className = 'dow-opt';
       spd.innerHTML = `<label>Game speed</label><button class="dow-btn small" id="opt-spd">1x</button>`;
       s.appendChild(spd);
+      const fx = document.createElement('div'); fx.className = 'dow-opt';
+      fx.innerHTML = `<label>Effects</label><input type="checkbox" id="opt-fx" checked>`;
+      s.appendChild(fx);
       s.appendChild(btn('Back', () => showScreen('hud', { handlers: h })));
       r.appendChild(s);
       vol.querySelector('input')!.oninput = (e) => {
         window.dispatchEvent(new CustomEvent('dow:volume', { detail: Number((e.target as HTMLInputElement).value) }));
       };
-      spd.querySelector('button')!.onclick = () => {
+      const spdBtn = spd.querySelector('button')!;
+      spdBtn.onclick = () => {
         window.dispatchEvent(new CustomEvent('dow:speedcycle'));
+        spdBtn.textContent = `${(window as any).__dow?.engine?.speed ?? 1}x`;
+      };
+      fx.querySelector('input')!.onchange = (e) => {
+        window.dispatchEvent(new CustomEvent('dow:effects', { detail: (e.target as HTMLInputElement).checked }));
       };
       break;
     }

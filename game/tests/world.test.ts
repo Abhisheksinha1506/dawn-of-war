@@ -1,11 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import { World, TILE, centerOf, seedFromQuery } from '../src/sim/world';
 import { makeUnit, updateUnit, orderMove } from '../src/sim/unit';
+import { makeBuilding } from '../src/sim/building';
+import { loadData } from '../src/core/data';
+import type { BuildingDef } from '../src/core/types';
 import { FOG_HIDDEN, FOG_EXPLORED, FOG_VISIBLE } from '../src/core/types';
 import { EventBus } from '../src/core/events';
 import { serialize, deserialize, SAVE_VERSION } from '../src/core/save';
+import { makeResearch } from '../src/sim/research';
+import { restoreWorld, restoreUnits, restoreBuildings, restoreFactionRes, restoreResearch } from '../src/sim/restore';
 
 const W = 48, H = 48;
+const data = loadData();
 
 describe('World generation', () => {
   it('same seed produces identical terrain', () => {
@@ -103,17 +109,93 @@ describe('Units', () => {
 });
 
 describe('Save/load', () => {
-  it('round-trips world + units', () => {
+  it('round-trips world + units + buildings + resources + research', () => {
     const w = new World(W, H, 21);
     const c = centerOf(w);
     const units = [makeUnit('scout', 'cromagnon', c, 100, 4)];
-    const data = serialize(w, units, [], { food: 10, wood: 10, stone: 10, bone: 0, gold: 0, silver: 0, mana: 0 });
+    const factionRes = {
+      cromagnon: { food: 10, wood: 10, stone: 10, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0 },
+      neanderthal: { food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0 },
+      saurian: { food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0 },
+      wildlife: { food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0 },
+    };
+    const research = {
+      cromagnon: makeResearch(), neanderthal: makeResearch(),
+      saurian: makeResearch(), wildlife: makeResearch(),
+    };
+    const data = serialize(w, units, [], factionRes, research, null, null, 42, 'cromagnon');
     const back = deserialize(JSON.stringify(data));
     expect(back.saveVersion).toBe(SAVE_VERSION);
     expect(back.seed).toBe(w.seed);
     expect(back.units).toHaveLength(1);
     expect(back.units[0].kind).toBe('scout');
-    expect(back.resources.wood).toBe(10);
+    expect(back.factionRes.cromagnon.wood).toBe(10);
+    expect(back.simTime).toBe(42);
+    expect(back.playerFaction).toBe('cromagnon');
+  });
+
+  it('restores depleted node amounts by id', () => {
+    const w = new World(W, H, 21);
+    const node = w.nodes[0];
+    node.amount = 3;
+    const factionRes = {
+      cromagnon: { food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0 },
+      neanderthal: { food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0 },
+      saurian: { food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0 },
+      wildlife: { food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0 },
+    };
+    const research = {
+      cromagnon: makeResearch(), neanderthal: makeResearch(),
+      saurian: makeResearch(), wildlife: makeResearch(),
+    };
+    const data = serialize(w, [], [], factionRes, research, null, null, 0, 'cromagnon');
+    const back = deserialize(JSON.stringify(data));
+    const w2 = restoreWorld(back);
+    expect(w2.nodes.find(n => n.id === node.id)!.amount).toBe(3);
+  });
+
+  it('full restore round-trips units, buildings, resources and research', () => {
+    const w = new World(W, H, 33);
+    const c = centerOf(w);
+    const units = [makeUnit('scout', 'cromagnon', c, 100, 4)];
+    units[0].state.job = 'gatherer';
+    units[0].hp = 17;
+    const buildings = [makeBuilding('campfire', (data.entities.buildings as Record<string, BuildingDef>).campfire, 'cromagnon', 10, 10)];
+    buildings[0].complete = true;
+    const factionRes = {
+      cromagnon: { food: 5, wood: 42, stone: 3, bone: 1, gold: 2, silver: 0, mana: 60, egg: 1 },
+      neanderthal: { food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0 },
+      saurian: { food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0 },
+      wildlife: { food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0 },
+    };
+    const research = {
+      cromagnon: makeResearch(), neanderthal: makeResearch(),
+      saurian: makeResearch(), wildlife: makeResearch(),
+    };
+    research.cromagnon.completed.push('campfire_1');
+    research.cromagnon.currentNode = 'roads_1';
+    const save = deserialize(JSON.stringify(
+      serialize(w, units, buildings, factionRes, research, null, null, 99, 'cromagnon')));
+
+    const w2 = restoreWorld(save);
+    const u2 = restoreUnits(save);
+    const b2 = restoreBuildings(save);
+    const r2 = restoreFactionRes(save);
+    const rs2 = restoreResearch(save);
+
+    expect(w2.seed).toBe(w.seed);
+    expect(u2).toHaveLength(1);
+    expect(u2[0].state.job).toBe('gatherer');
+    expect(u2[0].hp).toBe(17);
+    expect(b2).toHaveLength(1);
+    expect(b2[0].complete).toBe(true);
+    expect(r2.cromagnon.wood).toBe(42);
+    expect(r2.cromagnon.mana).toBe(60);
+    expect(rs2.cromagnon.completed).toContain('campfire_1');
+    expect(rs2.cromagnon.currentNode).toBe('roads_1');
+    // restored ids must not collide with future spawns
+    const fresh = makeUnit('scout', 'cromagnon', c, 100, 4);
+    expect(fresh.id).toBeGreaterThan(u2[0].id);
   });
 
   it('rejects unknown save versions', () => {

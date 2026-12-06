@@ -25,8 +25,10 @@ import {
   populateScenario, makeMissionState, missionTick,
   type MissionSpec, type MissionState,
 } from './sim/mission';
-import { makeAiBrains, aiTick } from './sim/ai';
+import { makeAiBrains, makeAiBrain, aiTick } from './sim/ai';
 import { showScreen, type ScreenHandlers, type EndStats } from './ui/screens';
+import { serialize, deserialize } from './core/save';
+import { restoreWorld, restoreUnits, restoreBuildings, restoreMission } from './sim/restore';
 
 const MAP_W = 64, MAP_H = 64;
 /** help-script "turn" units → seconds (original design; scripts are turn-based). */
@@ -63,6 +65,8 @@ let resources = factionRes.cromagnon;        // player alias (rebound per scenar
 let mission: MissionState | null = null;
 let missionSpec: MissionSpec | null = null;
 let simTime = 0;
+let effectsOn = true; // fx toggle (✨ button / options)
+const completedAnnounced = new Set<number>(); // buildings that already played build-finish sfx
 const particles: Particle[] = [];
 const zones: Zone[] = [];
 let casting: Ritual | null = null;
@@ -96,6 +100,7 @@ function buildingDefOf(kind: string) {
 function startScenario(spec: MissionSpec): void {
   world = new World(MAP_W, MAP_H, spec.seed, events);
   buildings = []; units.length = 0;
+  completedAnnounced.clear();
   selected.clear(); particles.length = 0; zones.length = 0; pendingHatches.length = 0;
   casting = null; placing = null; simTime = 0; nextHintIdx = 0;
 
@@ -199,10 +204,13 @@ function confirmPlacement(wx: number, wy: number): void {
   const ty = Math.floor(wy / TILE) - Math.floor(bh / 2);
   if (placementState(kind, tx, ty) === 'bad') {
     flashHint('Cannot build there');
+    audio.error();
     return;
   }
   buildings.push(makeSignpost(kind, def, markerDef, playerFaction, tx, ty));
   placing = null;
+  audio.build();
+  audio.playEvent('SOUND_PUT_SIGNPOST');
   flashHint(`Signpost placed — a Builder will construct the ${def.name}`);
 }
 
@@ -258,12 +266,14 @@ function tryCast(wx: number, wy: number): void {
   const ctx = castContext();
   const cost = manaCost(r);
   const p = { x: wx, y: wy };
-  if (resources.mana < cost) { flashHint(`Not enough mana (${resources.mana | 0}/${cost})`); return; }
-  if (!validTarget(r, ctx, p)) { flashHint('Invalid target'); return; }
+  if (resources.mana < cost) { flashHint(`Not enough mana (${resources.mana | 0}/${cost})`); audio.error(); return; }
+  if (!validTarget(r, ctx, p)) { flashHint('Invalid target'); audio.error(); return; }
   resources.mana -= cost;
   if (mission) mission.stats.casts[r.name] = (mission.stats.casts[r.name] ?? 0) + 1;
   const msg = castRitual(r, ctx, p);
   flashHint(msg);
+  audio.cast();
+  audio.playEvent(`SOUND_RITUAL_${r.name.toUpperCase().replace(/[^A-Z]+/g, '_')}`);
   casting = null;
   magicEl.value = '';
 }
@@ -293,6 +303,7 @@ function spawnChild(a: Unit, b: Unit, at: { x: number; y: number }): Unit {
     (stats.spd || 5) * 18, 4, stats);
   assignJob(child, 'thinker');
   units.push(child);
+  audio.birth();
   return child;
 }
 
@@ -315,6 +326,7 @@ function onEggDeliver(carrier: Unit, nest: Building): void {
   if (carrier.faction === playerFaction) {
     if (mission) mission.stats.eggsDelivered++;
     flashHint(`Egg delivered — a ${kind} will hatch soon`);
+    audio.playEvent('SOUND_EGGHATCH');
   }
 }
 
@@ -411,6 +423,8 @@ function handleClick(w: { x: number; y: number }, additive: boolean): void {
   if (u && u.faction === playerFaction) {
     if (!additive) selected.clear();
     selected.add(u.id);
+    audio.select();
+    audio.startMusic();
     return;
   }
   const node = nodeAtWorld(w.x, w.y);
@@ -437,6 +451,7 @@ canvas.addEventListener('click', e => {
   const targets = selectedUnits();
   if (!targets.length) return;
   for (const u of targets) orderMove(u, world, w);
+  audio.move();
 });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
@@ -450,6 +465,8 @@ window.addEventListener('keydown', e => {
   if (e.key === '-') engine.setSpeed(0.5);
   if (e.key === 'Escape') { selected.clear(); placing = null; casting = null; }
   if (e.key === 'F1') { e.preventDefault(); toggleHelp(); }
+  if (e.key === 'F6') { e.preventDefault(); saveGame('quick'); }
+  if (e.key === 'F7') { e.preventDefault(); loadGame('quick'); }
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 window.addEventListener('resize', () => renderer.resize(window.innerWidth, window.innerHeight));
@@ -457,6 +474,21 @@ window.addEventListener('dow:volume', (e) => audio.setVolume(((e as CustomEvent)
 window.addEventListener('dow:speedcycle', () => {
   engine.setSpeed(engine.speed === 1 ? 2 : engine.speed === 2 ? 0.5 : 1);
 });
+window.addEventListener('dow:effects', (e) => setEffectsOn((e as CustomEvent).detail as boolean));
+
+function setEffectsOn(on: boolean): void {
+  effectsOn = on;
+  const b = document.getElementById('fxbtn');
+  if (b) { b.textContent = on ? '✨' : '✖'; b.title = on ? 'Effects: on' : 'Effects: off'; }
+}
+
+// quick-save/load buttons + keys (F6/F7)
+document.getElementById('savebtn')!.onclick = () => saveGame('quick');
+document.getElementById('loadbtn')!.onclick = () => loadGame('quick');
+document.getElementById('fxbtn')!.onclick = () => setEffectsOn(!effectsOn);
+
+// ambient music starts on the first real gesture
+canvas.addEventListener('mousedown', () => audio.startMusic(), { once: true });
 
 // ---- selection helpers ----
 function unitAtWorld(wx: number, wy: number): Unit | null {
@@ -479,6 +511,7 @@ function issueGatherOrder(kind: ResourceKind): void {
   for (const u of selectedUnits()) {
     if (u.state.job === 'gatherer') u.state.gatherKind = kind;
   }
+  audio.gather();
 }
 
 // ================= UI wiring =================
@@ -613,7 +646,13 @@ const handlers: ScreenHandlers = {
   },
   onStartMission: () => { if (pendingSpec) startScenario(pendingSpec); },
   onEndAction: (action) => {
-    if (action === 'gloat') { endScreenShown = false; showScreen('hud', { handlers }); return; }
+    if (action === 'gloat') {
+      // "Gloat — keep playing": mission stays won; only a wipe ends it.
+      if (mission) mission.gloated = true;
+      endScreenShown = false;
+      showScreen('hud', { handlers });
+      return;
+    }
     if (action === 'retry' && pendingSpec) { startScenario(pendingSpec); return; }
     if (action === 'next' && pendingCampaign && pendingMissionId) {
       const ms = campaignMissions(pendingCampaign);
@@ -628,10 +667,62 @@ const handlers: ScreenHandlers = {
   onHelp: () => showScreen('help', { handlers }),
   onOptions: () => showScreen('options', { handlers }),
   onCredits: () => showScreen('credits', { handlers }),
-  onSave: () => { /* save lands in M9 */ },
-  onLoad: () => { /* load lands in M9 */ },
+  onSave: () => saveGame('quick'),
+  onLoad: () => loadGame('quick'),
 };
 let pendingSpec: MissionSpec | null = null;
+
+// ================= save / load (M9) =================
+
+const SAVE_PREFIX = 'dow_save_';
+
+function saveGame(slot: string): void {
+  try {
+    const data = serialize(world, units, buildings, factionRes, researchByFaction,
+      missionSpec, mission, simTime, playerFaction);
+    localStorage.setItem(SAVE_PREFIX + slot, JSON.stringify(data));
+    flashHint(`Game saved (${slot})`);
+  } catch (e) {
+    flashHint(`Save failed: ${(e as Error).message}`);
+  }
+}
+
+function loadGame(slot: string): void {
+  try {
+    const raw = localStorage.getItem(SAVE_PREFIX + slot);
+    if (!raw) { flashHint('No save found'); return; }
+    const save = deserialize(raw);
+    world = restoreWorld(save, events);
+    units = restoreUnits(save);
+    buildings = restoreBuildings(save);
+    for (const f of Object.keys(factionRes) as FactionId[]) {
+      Object.assign(factionRes[f], save.factionRes[f]);
+      Object.assign(researchByFaction[f], save.research[f]);
+    }
+    const { spec, state } = restoreMission(save);
+    missionSpec = spec; mission = state;
+    playerFaction = save.playerFaction;
+    playerReligion = (data.factions.factions as Record<string, { religion: Religion }>)[playerFaction].religion;
+    research = researchByFaction[playerFaction];
+    resources = factionRes[playerFaction];
+    simTime = save.simTime;
+    particles.length = 0; zones.length = 0; pendingHatches.length = 0;
+    selected.clear(); casting = null; placing = null;
+    endScreenShown = false; completedAnnounced.clear();
+    // re-derive hint script + AI brains for the loaded mission
+    const scripts = data.helpScripts as unknown as Record<string, { steps: { turn: number; text: string }[] }>;
+    hintScript = missionSpec?.helpScript ? scripts[missionSpec.helpScript] ?? null : null;
+    nextHintIdx = 0;
+    for (const f of Object.keys(aiBrains) as FactionId[]) aiBrains[f] = makeAiBrain();
+    rebuildMenus();
+    const home = units.find(u => u.faction === playerFaction);
+    if (home) { renderer.camera.x = home.pos.x; renderer.camera.y = home.pos.y; }
+    showScreen('hud', { handlers });
+    flashHint('Game loaded');
+  } catch (e) {
+    flashHint(`Load failed: ${(e as Error).message}`);
+  }
+}
 
 // ================= sim step =================
 
@@ -689,7 +780,7 @@ function step(dt: number): void {
     }
     const rs = researchByFaction[fac];
     const completed = researchTick(rs, data, dt, thinkersAtFire, factionRes[fac]);
-    if (completed && fac === playerFaction) flashHint(`Research complete: ${completed}`);
+    if (completed && fac === playerFaction) { flashHint(`Research complete: ${completed}`); audio.research(); }
   }
 
   for (const u of units) worshipTick(u, buildings, factionRes[u.faction], dt);
@@ -699,6 +790,9 @@ function step(dt: number): void {
     (fac, key) => researchByFaction[fac]?.bonuses[key] ?? 0);
   for (const dead of combat.deaths) {
     burstAt(dead.pos.x, dead.pos.y, '#a02828', 24);
+    audio.death();
+    audio.playEvent(dead.kind.startsWith('trex') || dead.kind.startsWith('raptor') || dead.kind.startsWith('pterodactyl')
+      ? 'SOUND_REX_DEATH' : dead.faction === 'saurian' ? 'SOUND_SF_DEATH' : 'SOUND_NM_DEATH');
     if (mission && dead.faction !== playerFaction && dead.faction !== 'wildlife') mission.stats.kills++;
     if (mission && dead.faction === playerFaction) mission.stats.unitsLost++;
     world.addNode('bone', Math.floor(dead.pos.x / TILE), Math.floor(dead.pos.y / TILE),
@@ -706,7 +800,16 @@ function step(dt: number): void {
   }
   for (const bd of combat.buildingDeaths) {
     burstAt(buildingCenter(bd).x, buildingCenter(bd).y, '#8a6a4a', 40);
+    audio.hit();
     if (mission && bd.faction === playerFaction) mission.stats.buildingsLost++;
+  }
+
+  // build-finish chime the first time each building reports complete
+  for (const b of buildings) {
+    if (b.complete && !completedAnnounced.has(b.id)) {
+      completedAnnounced.add(b.id);
+      audio.playEvent('SOUND_BUILD_FINISH');
+    }
   }
 
   for (let i = buildings.length - 1; i >= 0; i--) {
@@ -725,6 +828,7 @@ function step(dt: number): void {
       const d = spawnUnitAt(h.kind, h.faction, h.pos);
       assignJob(d, 'warrior');
       burstAt(h.pos.x, h.pos.y, '#c8a038', 30);
+      audio.playEvent('SOUND_EGGHATCH');
       if (h.faction === playerFaction) flashHint(`A ${h.kind} has hatched!`);
     }
   }
@@ -822,7 +926,7 @@ function hud(): void {
 
 const engine = new Engine(step, alpha => {
   renderer.render(world, units, buildings, selected, alpha, performance.now(), ghostForMouse(), {
-    particles, zones, spell: spellGhost(),
+    particles: effectsOn ? particles : [], zones: effectsOn ? zones : [], spell: spellGhost(),
   });
   hud();
 });

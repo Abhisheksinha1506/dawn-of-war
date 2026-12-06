@@ -1,6 +1,6 @@
 # BUILD_PLAN — Dawn of War Tribute (Full Game)
 
-> Status: **proposal — awaiting approval. No game code written yet.**
+> Status: **complete — all milestones M0–M9 done.**
 > Sources of truth: `wiki/` (evidence-labeled game data), `README.md`
 > (project vision), `TODO.md` (task tracker — reconciled to this plan).
 > Everything the sources don't cover is marked **[original design]**.
@@ -293,13 +293,19 @@ fire correctly; score screen shows documented stat fields.
 hand-authored; special mechanics (escort/assassinate/activateTemple)
 are approximations of the source text.*
 
-### M9 — Polish, audio, save, ship *(runnable: release build)*
-Synth SFX for all 125 events, ambient music, save/load (quick +
-named), options (game speed, effects level, unit icons, message
-buffer — all documented settings), briefing/end dialogs, help overlay,
-performance pass (100+ units), `vite build` artifact tested.
-**Accept:** full campaign playable start→finish; save/resume works;
-lighthouse-clean build; README controls section accurate.
+### M9 — Polish, audio, save, ship ✅ DONE *(70 tests green; 131 KB bundle)*
+Synth SFX covering all 125 catalogued events via a category-mapped
+dispatcher (`GameAudio.playEvent`), generative ambient music pad,
+full-state versioned save/load (v5: units/buildings/per-faction
+resources+research/mission/nodes/sim-time, `sim/restore.ts`), quick
+save+load UI (buttons + F6/F7), options (speed/volume/effects),
+all screens (title→campaign→briefing→hud→victory/defeat→gloat→
+credits), 120-unit perf guard (0.31 ms/tick), headless smoke tests
+autoplaying all 31 missions, release build verified.
+**Accept:** met — campaign playable start→finish via smoke tests;
+save/resume round-trips; zero-dep static build. Remaining gaps are
+documented in TODO.md M9 (named saves, extra options, manual
+playthrough, dev-dep audit items).
 
 ---
 

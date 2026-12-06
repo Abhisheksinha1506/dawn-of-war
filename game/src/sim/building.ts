@@ -7,6 +7,11 @@ import type { BuildingDef, FactionId } from '../core/types';
 
 let nextBuildingId = 1;
 
+/** Advance the id counter past restored ids (save/load, M9). */
+export function reserveBuildingIds(maxId: number): void {
+  if (maxId >= nextBuildingId) nextBuildingId = maxId + 1;
+}
+
 export interface Building {
   id: number;
   kind: string;            // entities.json buildings key

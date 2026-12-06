@@ -89,6 +89,8 @@ export interface MissionState {
   done: boolean[];       // per-condition completion
   lost: boolean;
   lostReason: string;
+  /** set after victory "Gloat" — mission continues as free play */
+  gloated?: boolean;
   /** resolved escort unit id / target (filled at scenario setup) */
   escortUnitId: number | null;
   /** ids of protected buildings (filled at setup for 'protect') */
@@ -363,6 +365,15 @@ function condMet(c: ObjectiveCond, ms: MissionState, ctx: MissionContext): boole
  */
 export function missionTick(ms: MissionState, ctx: MissionContext, dt: number): 'won' | 'lost' | null {
   if (ms.lost) return 'lost';
+  // After Gloat the mission is won; only a player wipe can still end it.
+  if (ms.gloated) {
+    ms.elapsed += dt;
+    if (aliveOf(ctx.units, ms.spec.playerFaction) === 0) {
+      ms.lost = true; ms.lostReason = 'Your tribe has been wiped out.';
+      return 'lost';
+    }
+    return null;
+  }
   if (ms.spec.objectives.length > 0 && ms.done.every(Boolean)) return 'won';
   if (ms.spec.sandbox) {
     // Skirmish/sandbox: player wipe = lost; all enemies wiped = won.

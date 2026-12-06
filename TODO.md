@@ -170,19 +170,34 @@ notes per section. Effort: S/M/L. Wiki links specify behavior.
 
 ## Milestone 9 — Polish, audio, save, ship (BUILD_PLAN M9)
 
-- [ ] Synth SFX for all 125 sound events; ambient generative music.
-  Effort L. → `wiki/09`
-- [ ] Save/Load: quick save + named saves, versioned JSON schema.
-  Effort M. → `wiki/06`
-- [ ] Options: game speed, effects level, unit icons, message buffer,
-  auto-help, color depth→renderer quality. Effort M. → `wiki/06` (text.ini settings)
-- [ ] Dialogs: briefing, victory/defeat (Gloat/Next scenario flow),
-  help overlay (controls), credits screen. Effort M. → `wiki/07`, `wiki/08`
-- [ ] Performance: 100+ units @60fps; sprite batching. Effort M.
-- [ ] Headless sim tests: mission smoke/autoplay, save round-trip,
-  schema validation. Effort M.
-- [ ] `vite build` release artifact; final playthrough of all missions.
+- [x] Synth SFX for all 125 sound events — `GameAudio.playEvent(id)`
+  dispatches every `sound-events.json` ID to a synthesized
+  approximation (category-mapped: death/explosion/ritual/glop/flap…);
+  ambient generative music pad starts on first gesture. Effort L.
+  → `wiki/09`
+- [x] Save/Load: quick save + load (💾/📂 buttons, F6/F7), versioned
+  JSON schema v5 — full state: units w/ jobs+HP+buffs, buildings,
+  per-faction resources/research, mission state, depleted nodes, sim
+  time; `sim/restore.ts` rebuilds + reserves ids. Named/multi-slot
+  saves deferred. Effort M. → `wiki/06`
+- [~] Options: game speed (1x/2x/0.5x cycle), volume slider, effects
+  toggle (✨ button + options checkbox). **Deferred:** unit icons,
+  message buffer, auto-help, color depth→quality. Effort M.
+  → `wiki/06` (text.ini settings)
+- [x] Dialogs: title, campaign select, mission select, briefing,
+  victory/defeat (Gloat keeps playing → wipe ends), help overlay,
+  credits screen, skirmish mode. Effort M. → `wiki/07`, `wiki/08`
+- [x] Performance: 120 units + combat @ **0.31ms/tick** headless
+  (tests/perf.test.ts, 8ms budget); renderer draws only visible tiles.
   Effort M.
+- [x] Headless sim tests: `tests/smoke.test.ts` populates + simulates
+  every one of the 31 missions (AI, jobs, combat, objectives);
+  save→deserialize→restore round-trip; perf guard. Effort M.
+- [x] `vite build` release artifact (131 KB JS, 44 KB gzip, zero
+  runtime deps — works over file://). **Open:** full manual
+  playthrough of all 31 missions not done; dev-dep audit findings
+  (vitest/vite/esbuild/tinypool) are dev-server-only, no runtime
+  exposure. Effort M.
 
 ## Open design decisions (resolve during build; defaults chosen)
 

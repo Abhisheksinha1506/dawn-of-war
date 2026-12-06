@@ -49,6 +49,13 @@
       border: 1px solid rgba(127, 208, 255, .8);
       background: rgba(127, 208, 255, .08);
     }
+    #banner {
+      position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%);
+      z-index: 20; display: none; font: 700 42px/1.2 Georgia, serif; color: #f0d8a0;
+      text-shadow: 0 2px 12px #000; user-select: none; pointer-events: none;
+      text-align: center;
+    }
+    #banner:not(:empty) { display: block; }
   </style>
 </head>
 <body>
@@ -57,6 +64,7 @@
     <div id="selbox"></div>
     <div id="hud"></div>
     <div id="unitcard"></div>
+    <div id="banner"></div>
     <div id="bottombar">
       <span id="gatherlabel">JOBS:</span><span id="jobs"></span>
       <span id="gatherlabel">GATHER:</span><span id="gather"></span>

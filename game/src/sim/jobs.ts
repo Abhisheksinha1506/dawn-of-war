@@ -48,6 +48,7 @@ export function assignJob(u: Unit, job: Job): void {
   u.state.carryKind = null; u.state.carryAmount = 0;
   u.state.workTimer = 0; u.state.targetBuildingId = null;
   u.state.partnerId = null;
+  u.state.attackTargetId = null;
   u.target = null;
 }
 
@@ -66,6 +67,7 @@ function siteKindsFor(job: Job): string[] {
 function nearestSite(u: Unit, buildings: Building[], kinds: string[]): Building | null {
   let best: Building | null = null, bd = Infinity;
   for (const b of buildings) {
+    if (b.faction !== u.faction) continue; // factions use own buildings only
     if (!kinds.includes(b.kind)) continue;
     const c = buildingCenter(b);
     const d = (c.x - u.pos.x) ** 2 + (c.y - u.pos.y) ** 2;
@@ -75,7 +77,7 @@ function nearestSite(u: Unit, buildings: Building[], kinds: string[]): Building 
 }
 
 function nearestDropoff(u: Unit, buildings: Building[]): Building | null {
-  const dropoffs = buildings.filter(b => b.complete && (
+  const dropoffs = buildings.filter(b => b.faction === u.faction && b.complete && (
     b.kind.includes('hut') || b.kind.includes('nest') || b.kind.includes('carver') || b.kind === 'campfire'
   ));
   return nearestSite(u, dropoffs, dropoffs.map(b => b.kind));

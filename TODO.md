@@ -105,16 +105,30 @@ notes per section. Effort: S/M/L. Wiki links specify behavior.
   *(particle bursts + persistent zones; buff system on units; shaman
   temple rule enforced)*
 
-## Milestone 6 — Combat & enemies (BUILD_PLAN M6)
+## Milestone 6 — Combat & enemies (BUILD_PLAN M6) ✅ DONE (partial)
 
-- [ ] Combat resolution: melee + ranged, weapon loadouts per culture,
+- [x] Combat resolution: melee + ranged, weapon loadouts per culture,
   armor mitigation — approximation formula **[original design: real
   formula unknown]**. Effort L. → `wiki/03`
+  *(weapon = faction loadout key; bow/boomerang/thrown_axe/javelin =
+  ranged 6 tiles; dmg = weapon + strBonus − armor×0.4, min 1)*
 - [ ] Dinosaurs: Raptor/Pterodactyl/T-Rex stats, egg-capture→nest-hatch
   mechanic (Saurian campaign). Effort M. → `wiki/03`, `wiki/07`
-- [ ] Heroes, Shamans, Zombies variants. Effort M. → `wiki/03`, `wiki/06`
-- [ ] Corpses → Decaying/Skeleton states → Bone resource. Effort S.
+  *(deferred to M8 — Saurian campaign content; stat blocks already
+  readable via statsFor)*
+- [x] Heroes, Shamans, Zombies variants. Effort M. → `wiki/03`, `wiki/06`
+  *(hero via Create Hero ritual, shaman via Create Shaman, zombie via
+  Raise Dead — all functional in M5)*
+- [x] Corpses → Decaying/Skeleton states → Bone resource. Effort S.
+  *(simplified: death spawns a 'bone' gather node immediately; decay
+  timing is original design)*
 - [ ] Wildlife hazards: Bee Swarm, Shark, Tornado ambient. Effort S.
+  *(deferred — no spawn scenarios until M8)*
+- [x] Enemy faction: Neanderthal village (hut/totem/carver + 3
+  warriors, 2 gatherers) with own resource store; warriors auto-aggro,
+  other jobs retaliate only. Effort M. → `wiki/06`
+- [x] Win/lose banner: faction wipe → "You have won/lost" (sandbox
+  interim until M8 mission objectives). Effort S.
 - [ ] Neanderthal demo mission winnable end-to-end. Effort M.
 
 ## Milestone 7 — Research depth (BUILD_PLAN M7)

@@ -7,6 +7,7 @@ import { loadData } from './core/data';
 import { makeUnit, updateUnit, orderMove, type Unit, type UnitState } from './sim/unit';
 import { makeBuilding, makeSignpost, canPlace, buildingCenter, buildingSize, type Building } from './sim/building';
 import { assignJob, updateJobs, unitSex, FOOD_PER_UNIT_PER_SEC, type JobContext } from './sim/jobs';
+import { updateCombat } from './sim/combat';
 import { makeResearch, researchTick, researchProgress, type ResearchState } from './sim/research';
 import {
   availableRituals, castRitual, manaCapacity, manaCost, rituals,
@@ -36,7 +37,13 @@ const renderer = new Renderer(canvas, window.innerWidth, window.innerHeight);
 
 // ---- game state ----
 // Starting resources per tutorial ("you start with ... 10 wood, 10 stone").
-const resources: Resources = { ...ZERO_RESOURCES, wood: 10, stone: 10 };
+// M6: resources are per-faction; the player uses the 'cromagnon' store.
+const factionRes: Record<FactionId, Resources> = {
+  cromagnon: { ...ZERO_RESOURCES, wood: 10, stone: 10 },
+  neanderthal: { ...ZERO_RESOURCES },
+  saurian: { ...ZERO_RESOURCES },
+};
+const resources = factionRes.cromagnon; // player alias (HUD, casting)
 const buildings: Building[] = [];
 const units: Unit[] = [];
 const selected = new Set<number>();
@@ -119,6 +126,47 @@ for (let i = 0; i < START_UNITS; i++) {
     speed, 4, stats);
   units.push(u);
 }
+
+// ---- enemy village (M6): a Neanderthal tribe east of the player ----
+// Composition is original design (scenario setups land in M8).
+const enemyStart = { x: start.x + 18 * TILE, y: start.y - 6 * TILE };
+const enemyTile = { x: Math.floor(enemyStart.x / TILE), y: Math.floor(enemyStart.y / TILE) };
+function tryPlaceEnemy(kind: string, dx: number, dy: number): Building | null {
+  const def = buildingDef(kind);
+  if (!def) return null;
+  for (let r = 0; r < 14; r++) {
+    for (let a = 0; a < 16; a++) {
+      const tx = enemyTile.x + dx + Math.round(Math.cos(a / 16 * Math.PI * 2) * r);
+      const ty = enemyTile.y + dy + Math.round(Math.sin(a / 16 * Math.PI * 2) * r);
+      if (canPlace(world, buildings, kind, tx, ty)) {
+        const b = makeBuilding(kind, def, 'neanderthal', tx, ty);
+        buildings.push(b);
+        return b;
+      }
+    }
+  }
+  return null;
+}
+tryPlaceEnemy('neanderthal_hut', 0, 0);
+tryPlaceEnemy('earth_totem', 4, 0);
+tryPlaceEnemy('neanderthal_carver', -4, 2);
+// enemy roster: 2 warriors, 2 gatherers (wood), 1 warrior_shamen? keep simple
+const enemyKinds: { kind: string; job: 'warrior' | 'gatherer' }[] = [
+  { kind: 'neanderthal_male', job: 'warrior' },
+  { kind: 'neanderthal_male', job: 'warrior' },
+  { kind: 'neanderthal_female', job: 'gatherer' },
+  { kind: 'neanderthal_female', job: 'gatherer' },
+  { kind: 'neanderthal_male', job: 'warrior' },
+];
+enemyKinds.forEach(({ kind, job }, i) => {
+  const stats = entityStats(kind);
+  const u = makeUnit(kind, 'neanderthal' as FactionId,
+    { x: enemyStart.x + ((i % 3) - 1) * 36, y: enemyStart.y + Math.floor(i / 3) * 30 - 15 },
+    (stats?.spd ?? 5) * 18, 5, stats);
+  if (job === 'gatherer') { assignJob(u, 'gatherer'); u.state.gatherKind = 'wood'; }
+  else assignJob(u, 'warrior');
+  units.push(u);
+});
 renderer.camera.x = start.x; renderer.camera.y = start.y;
 
 // ---- selection helpers ----
@@ -182,7 +230,8 @@ function spawnChild(a: Unit, b: Unit, at: { x: number; y: number }): Unit {
 // ---- magic helpers ----
 
 function statsFor(kind: string): Stats | undefined {
-  const def = (data.entities.units as Record<string, { str: number; spd?: number | null; smarts: number; spirit: number; armor: number }>)[kind];
+  const e = data.entities as unknown as Record<string, Record<string, { str: number; spd?: number | null; smarts: number; spirit: number; armor: number }>>;
+  const def = e.units?.[kind] ?? e.dinosaurs?.[kind] ?? e.wildlife?.[kind];
   return def ? { str: def.str, spd: def.spd ?? 5, smarts: def.smarts, spirit: def.spirit, armor: def.armor } : undefined;
 }
 
@@ -197,6 +246,16 @@ function spawnUnitAt(kind: string, faction: FactionId, pos: { x: number; y: numb
 function removeBuildingAt(b: Building): void {
   const i = buildings.indexOf(b);
   if (i >= 0) buildings.splice(i, 1);
+}
+
+function burstAt(x: number, y: number, color: string, n: number): void {
+  for (let i = 0; i < n; i++) {
+    const a = castRng() * Math.PI * 2, v = 140 * (0.3 + castRng() * 0.7);
+    particles.push({
+      x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40,
+      life: 0, maxLife: 0.5 + castRng() * 0.4, color, size: 2 + castRng() * 3,
+    });
+  }
 }
 
 function castContext() {
@@ -497,12 +556,15 @@ function step(dt: number): void {
   if (keys.has('d') || keys.has('arrowright')) renderer.camera.x += pan;
   renderer.camera.clamp(world);
 
-  // Economy: tribe consumes food; food-producing buildings generate it.
-  const pop = units.reduce((n, u) => n + (u.alive ? 1 : 0), 0);
-  resources.food = Math.max(0, resources.food - pop * FOOD_PER_UNIT_PER_SEC * dt);
-  for (const b of buildings) {
-    if (b.complete && b.def.foodProduced) {
-      resources.food += b.def.foodProduced * 0.05 * dt; // rate: original design
+  // Economy: each faction's tribe consumes food; its food buildings produce.
+  for (const fac of ['cromagnon', 'neanderthal', 'saurian'] as FactionId[]) {
+    const res = factionRes[fac];
+    const pop = units.reduce((n, u) => n + (u.alive && u.faction === fac ? 1 : 0), 0);
+    res.food = Math.max(0, res.food - pop * FOOD_PER_UNIT_PER_SEC * dt);
+    for (const b of buildings) {
+      if (b.faction === fac && b.complete && b.def.foodProduced) {
+        res.food += b.def.foodProduced * 0.05 * dt; // rate: original design
+      }
     }
   }
 
@@ -519,14 +581,27 @@ function step(dt: number): void {
   if (completed) flashHint(`Research complete: ${completed}`);
 
   // Worshippers generate mana at religious buildings (capacity-capped).
-  for (const u of units) worshipTick(u, buildings, resources, dt);
+  for (const u of units) worshipTick(u, buildings, factionRes[u.faction], dt);
 
   // Magic zones: DoT damage + expiry.
   tickZones(zones, units, buildings, dt, simTime);
 
+  // Combat: acquisition, chase orders, hits. Deaths drop bone nodes (M6).
+  const combat = updateCombat(units, buildings, dt, simTime);
+  for (const dead of combat.deaths) {
+    burstAt(dead.pos.x, dead.pos.y, '#a02828', 24);
+    // corpse → bone resource node (decay timing simplified — original design)
+    world.addNode('bone', Math.floor(dead.pos.x / TILE), Math.floor(dead.pos.y / TILE),
+      6 + Math.floor(castRng() * 8));
+  }
+  for (const bd of combat.buildingDeaths) burstAt(buildingCenter(bd).x, buildingCenter(bd).y, '#8a6a4a', 40);
+
   // Dead/destroyed entities sweep.
   for (let i = buildings.length - 1; i >= 0; i--) {
     if (buildings[i].hp <= 0) buildings.splice(i, 1);
+  }
+  for (let i = units.length - 1; i >= 0; i--) {
+    if (!units[i].alive) units.splice(i, 1);
   }
 
   // Particles.
@@ -540,7 +615,7 @@ function step(dt: number): void {
   // Per-unit: jobs FSM picks targets, updateUnit applies movement + fog.
   const ctx: JobContext = { units, research, onBirth: spawnChild };
   for (const u of units) {
-    updateJobs(u, world, buildings, resources, dt, null, ctx);
+    updateJobs(u, world, buildings, factionRes[u.faction], dt, null, ctx);
     const slow = zoneSpeedMult(zones, u.pos.x, u.pos.y, simTime);
     updateUnit(u, world, dt * slow, events, simTime);
   }
@@ -570,6 +645,17 @@ function hud(): void {
     unitCardEl.style.display = 'block';
   } else {
     unitCardEl.style.display = 'none';
+  }
+
+  // Victory check (sandbox interim until M8 mission objectives):
+  // all of one faction dead → banner. Gloat-style: sim keeps running.
+  const playerAlive = units.some(u => u.alive && u.faction === 'cromagnon');
+  const enemyAlive = units.some(u => u.alive && u.faction !== 'cromagnon');
+  const bannerEl = document.getElementById('banner');
+  if (bannerEl) {
+    if (!playerAlive) bannerEl.textContent = 'You have lost!';
+    else if (!enemyAlive) bannerEl.textContent = 'You have won! (Gloat — keep playing)';
+    else bannerEl.textContent = '';
   }
 
   if (hintTimer && performance.now() > hintTimer) {

@@ -60,6 +60,16 @@ export class World {
     return this.nodes.find(n => n.x === x && n.y === y);
   }
 
+  /** Add a resource node dynamically (e.g. corpse→bone drops, M6). */
+  addNode(kind: NodeKind, tx: number, ty: number, amount: number): ResourceNode {
+    const node: ResourceNode = {
+      id: this.nextNodeId++, kind, x: tx, y: ty,
+      amount, maxAmount: amount,
+    };
+    this.nodes.push(node);
+    return node;
+  }
+
   /** Reveal tiles within `radius` tiles of a world position (px → tile). */
   reveal(px: number, py: number, radiusTiles: number, events?: EventBus): void {
     const cx = Math.floor(px / TILE), cy = Math.floor(py / TILE);

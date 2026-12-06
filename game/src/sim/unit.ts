@@ -19,7 +19,9 @@ export interface UnitState {
   carryAmount: number;
   workTimer: number;
   targetBuildingId: number | null;
-  /** Parent job: id of the breeding partner (male+female pair). */
+  /** id of unit this one is attacking (combat, M6); null = none */
+  attackTargetId: number | null;
+  /** breeding partner (Parent job) */
   partnerId: number | null;
 }
 
@@ -28,7 +30,7 @@ export function makeUnitState(): UnitState {
     job: 'none', phase: 'idle',
     gatherKind: null, gatherNodeId: null,
     carryKind: null, carryAmount: 0,
-    workTimer: 0, targetBuildingId: null, partnerId: null,
+    workTimer: 0, targetBuildingId: null, partnerId: null, attackTargetId: null,
   };
 }
 
@@ -54,6 +56,8 @@ export interface Unit {
   buffs: Buff[];
   hp: number;
   maxHp: number;
+  /** seconds until next attack is allowed (combat, M6) */
+  attackCd: number;
   alive: boolean;
 }
 
@@ -75,6 +79,7 @@ export function makeUnit(
     // HP formula is original design — sources give no unit HP (wiki/12).
     hp: 30 + stats.str * 10 + stats.armor * 5,
     maxHp: 30 + stats.str * 10 + stats.armor * 5,
+    attackCd: 0,
     alive: true,
   };
 }

@@ -259,12 +259,15 @@ capacity; worship FSM incl. shaman-only temple rule; unit buffs
 (tarpit/plague/tornado/geyser); particle FX; spell reticle validity.
 Enemy-targeting spells await M6 hostiles.*
 
-### M6 — Combat & enemies *(runnable: battle)*
+### M6 — Combat & enemies ✅ DONE (partial)
 Melee/ranged resolution from stat tables, weapon loadouts per
 culture (bow/boomerang/javelin/sword&shield etc.), armor/damage
 approximation, corpses→bones, zombie/hero variants.
 **Accept:** two tribes fight; damage numbers/HP behave plausibly;
 bones salvageable; Neanderthal demo mission winnable.
+*Status: combat core + Neanderthal enemy village done (43 tests).
+Deferred to M8: dinosaurs/egg-capture, wildlife hazards, and the
+actual demo-mission win condition (needs mission scripting).
 
 ### M7 — Research *(runnable: tech tree)*
 Thinker research at campfire, all documented tracks, "next in branch"

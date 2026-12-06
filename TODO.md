@@ -85,19 +85,25 @@ notes per section. Effort: S/M/L. Wiki links specify behavior.
   Effort S. → `wiki/08` *(in canPlace; raft/water rule applies when
   vehicles land)*
 
-## Milestone 5 — Magic (BUILD_PLAN M5)
+## Milestone 5 — Magic (BUILD_PLAN M5) ✅ DONE
 
-- [ ] Mana: worship generation, capacity tiers (100/200/1000), HUD
+- [x] Mana: worship generation, capacity tiers (100/200/1000), HUD
   meter, Sacrifice/Reclaim rituals. Effort M. → `wiki/05`, `wiki/08`
-- [ ] Spell framework: Magic-tab list, cost hover, targeting cursor,
+  *(rates 2/4/8 mana/s per tier, Sacrifice=spirit×10 — original design)*
+- [x] Spell framework: Magic-tab list, cost hover, targeting cursor,
   invalid-target rejection, god-gated availability. Effort M.
-- [ ] All 26 rituals implemented data-driven; per-mode cost scaling
+  *(MAGIC dropdown filtered to ALL+SKY for Cro-Magnon; reticle shows
+  validity; costs shown in menu)*
+- [x] All 26 rituals implemented data-driven; per-mode cost scaling
   for demo/playability **[original design: see Open Decisions #1]**.
-  Effort L. → `wiki/05`
-- [ ] Signature FX per spell (meteor, lightning, earthquake, inferno,
+  Effort L. → `wiki/05` *(÷600 rescale: Meteor 60k→100; all 26 have
+  effects — combat-dependent ones approximate until M6 enemies)*
+- [x] Signature FX per spell (meteor, lightning, earthquake, inferno,
   tarpit, geyser, tornado, plague, raise dead, petrify, land bridge,
   heal land, stoneskin, enrage, immolate, eagle sight, water walking,
   disenchant, create hero/shaman/totem/altar/temple). Effort L.
+  *(particle bursts + persistent zones; buff system on units; shaman
+  temple rule enforced)*
 
 ## Milestone 6 — Combat & enemies (BUILD_PLAN M6)
 

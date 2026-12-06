@@ -5,13 +5,13 @@ import type { World } from '../sim/world';
 import type { Unit, UnitState } from '../sim/unit';
 import type { Building } from '../sim/building';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export interface SaveData {
   saveVersion: number;
   seed: number;
   world: { width: number; height: number };
-  units: Array<Pick<Unit, 'kind' | 'faction' | 'pos' | 'speed' | 'sightRadius' | 'stats' | 'alive'> & { state: UnitState }>;
+  units: Array<Pick<Unit, 'kind' | 'faction' | 'pos' | 'speed' | 'sightRadius' | 'stats' | 'alive' | 'hp' | 'maxHp' | 'buffs'> & { state: UnitState }>;
   buildings: Array<Pick<Building, 'kind' | 'def' | 'faction' | 'w' | 'h' | 'tx' | 'ty' | 'hp' | 'maxHp' | 'complete' | 'pendingKind' | 'pendingDef' | 'claimedBy' | 'buildTimer'>>;
   resources: Record<string, number>;
   mission?: { id: string; progress: Record<string, unknown> };
@@ -26,6 +26,7 @@ export function serialize(world: World, units: Unit[], buildings: Building[], re
       kind: u.kind, faction: u.faction,
       pos: { ...u.pos }, speed: u.speed, sightRadius: u.sightRadius,
       stats: { ...u.stats }, alive: u.alive,
+      hp: u.hp, maxHp: u.maxHp, buffs: u.buffs.map(b => ({ ...b })),
       state: { ...u.state },
     })),
     buildings: buildings.map(b => ({

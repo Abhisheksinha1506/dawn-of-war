@@ -245,13 +245,19 @@ signpost→builder FSM with cost deduction + timed build, road gated by
 research. Altars/temples deferred to M5 rituals (wiki/04 inference);
 building footprints are original-design sizes.*
 
-### M5 — Magic *(runnable: cast Meteor)*
+### M5 — Magic ✅ DONE
 Mana gen via Worshippers, capacity tiers, spell framework, Meteor +
 Lightning Bolt + utility spells (Water Walking, Eagle Sight), ritual
 remote-builds (Create Totem/Altar/Temple), all 26 rituals data-driven
 with per-god gating.
 **Accept:** worship → mana → cast Meteor kills target; costs match
 entities.json; invalid targets rejected w/ red-X equivalent.
+*Status: done — all 26 rituals castable (costs ÷600 rescale, Open
+Decision #1 resolved as "playable pacing"); mana pool + tier
+capacity; worship FSM incl. shaman-only temple rule; unit buffs
+(armor/str/spd/smarts/sight/waterwalk/petrified); DoT zones
+(tarpit/plague/tornado/geyser); particle FX; spell reticle validity.
+Enemy-targeting spells await M6 hostiles.*
 
 ### M6 — Combat & enemies *(runnable: battle)*
 Melee/ranged resolution from stat tables, weapon loadouts per

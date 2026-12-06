@@ -119,7 +119,11 @@ export function updateJobs(
   // walk to nearest valid site once, then idle there.
   const siteKinds = siteKindsFor(s.job);
   if (siteKinds.length && s.phase === 'idle' && !s.targetBuildingId) {
-    const site = nearestSite(u, buildings, siteKinds);
+    // Only shamans may pray at temples (stated, wiki/05) — others skip them.
+    const eligible = s.job === 'worshipper' && !u.kind.includes('shaman')
+      ? buildings.filter(b => !b.kind.includes('temple'))
+      : buildings;
+    const site = nearestSite(u, eligible, siteKinds);
     if (site) {
       s.targetBuildingId = site.id;
       const c = buildingCenter(site);

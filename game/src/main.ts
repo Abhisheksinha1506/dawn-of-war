@@ -8,8 +8,13 @@ import { makeUnit, updateUnit, orderMove, type Unit, type UnitState } from './si
 import { makeBuilding, makeSignpost, canPlace, buildingCenter, buildingSize, type Building } from './sim/building';
 import { assignJob, updateJobs, unitSex, FOOD_PER_UNIT_PER_SEC, type JobContext } from './sim/jobs';
 import { makeResearch, researchTick, researchProgress, type ResearchState } from './sim/research';
+import {
+  availableRituals, castRitual, manaCapacity, manaCost, rituals,
+  targetKind, tickZones, validTarget, worshipTick, zoneSpeedMult,
+  type Particle, type Ritual, type Zone,
+} from './sim/magic';
 import { mulberry32 } from './core/rng';
-import type { Stats } from './core/types';
+import type { Religion, Stats } from './core/types';
 import { Renderer } from './render/renderer';
 import { Engine } from './core/engine';
 import { EventBus } from './core/events';
@@ -37,6 +42,14 @@ const units: Unit[] = [];
 const selected = new Set<number>();
 const research: ResearchState = makeResearch();
 const birthRng = mulberry32(seed ^ 0xb17b);
+
+// ---- magic state (M5) ----
+const PLAYER_RELIGION = data.factions.factions.cromagnon.religion as Religion;
+let simTime = 0;
+const particles: Particle[] = [];
+const zones: Zone[] = [];
+let casting: Ritual | null = null;
+const castRng = mulberry32(seed ^ 0xca57);
 
 // ---- construction (M4) ----
 // Player faction's buildable set: culture buildings from factions.json +
@@ -166,6 +179,35 @@ function spawnChild(a: Unit, b: Unit, at: { x: number; y: number }): Unit {
   return child;
 }
 
+// ---- magic helpers ----
+
+function statsFor(kind: string): Stats | undefined {
+  const def = (data.entities.units as Record<string, { str: number; spd?: number | null; smarts: number; spirit: number; armor: number }>)[kind];
+  return def ? { str: def.str, spd: def.spd ?? 5, smarts: def.smarts, spirit: def.spirit, armor: def.armor } : undefined;
+}
+
+/** spawnUnit impl for Raise Dead etc. */
+function spawnUnitAt(kind: string, faction: FactionId, pos: { x: number; y: number }): Unit {
+  const stats = statsFor(kind) ?? { str: 4, spd: 5, smarts: 5, spirit: 4, armor: 0 };
+  const u = makeUnit(kind, faction, pos, (stats.spd || 5) * 18, 4, stats);
+  units.push(u);
+  return u;
+}
+
+function removeBuildingAt(b: Building): void {
+  const i = buildings.indexOf(b);
+  if (i >= 0) buildings.splice(i, 1);
+}
+
+function castContext() {
+  return {
+    world, units, buildings, resources,
+    simTime, rng: castRng, playerFaction: 'cromagnon' as FactionId,
+    playerReligion: PLAYER_RELIGION, particles, zones,
+    spawnUnit: spawnUnitAt, removeBuilding: removeBuildingAt,
+  };
+}
+
 /** Pair selected units as Parents: each gets an opposite-sex partner
  *  (preferring other selected units, else nearest same-faction tribesfolk). */
 function makeParents(sel: Unit[]): void {
@@ -218,7 +260,9 @@ window.addEventListener('mouseup', e => {
   const minY = Math.min(w0.y, w1.y), maxY = Math.max(w0.y, w1.y);
   const isClick = Math.hypot(p.x - dragStart.x, p.y - dragStart.y) < 6;
 
-  if (isClick && placing) {
+  if (isClick && casting) {
+    tryCast(w0.x, w0.y);
+  } else if (isClick && placing) {
     confirmPlacement(w0.x, w0.y);
   } else if (isClick) {
     handleClick(w0, e.shiftKey);
@@ -277,7 +321,11 @@ function handleClick(w: { x: number; y: number }, additive: boolean): void {
 }
 
 canvas.addEventListener('click', e => {
-  if (e.button === 2 && placing) { placing = null; flashHint('Placement cancelled'); return; }
+  if (e.button === 2 && (placing || casting)) {
+    placing = null; casting = null;
+    flashHint('Cancelled');
+    return;
+  }
   if (e.button !== 2) return;
   const p = canvasPos(e);
   const w = toWorld(p);
@@ -296,7 +344,7 @@ window.addEventListener('keydown', e => {
   if (e.key === ' ') { engine.togglePause(); e.preventDefault(); }
   if (e.key === '+' || e.key === '=') engine.setSpeed(2);
   if (e.key === '-') engine.setSpeed(0.5);
-  if (e.key === 'Escape') { selected.clear(); placing = null; }
+  if (e.key === 'Escape') { selected.clear(); placing = null; casting = null; }
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 window.addEventListener('resize', () => renderer.resize(window.innerWidth, window.innerHeight));
@@ -376,6 +424,46 @@ buildEl.addEventListener('change', () => {
   if (placing) flashHint(`Placing ${buildingDefOf(placing)?.name} — click terrain to drop a signpost (right-click/Esc cancels)`);
 });
 
+// ---- magic menu (M5) ----
+const magicEl = document.getElementById('magicmenu') as HTMLSelectElement;
+for (const r of availableRituals(PLAYER_RELIGION)) {
+  const opt = document.createElement('option');
+  opt.value = String(r.id);
+  opt.textContent = `${r.name} (${manaCost(r)} mana)`;
+  magicEl.appendChild(opt);
+}
+magicEl.addEventListener('change', () => {
+  const r = rituals().find(x => x.id === Number(magicEl.value));
+  if (!r) return;
+  casting = r;
+  placing = null;
+  flashHint(`Casting ${r.name} — click a target (right-click/Esc cancels)`);
+});
+
+/** Spell reticle at the mouse: radius by target kind, validity per rules. */
+function spellGhost(): { x: number; y: number; radius: number; valid: boolean } | null {
+  if (!casting) return null;
+  const w = renderer.camera.screenToWorld(lastMouse.x, lastMouse.y);
+  const tk = targetKind(casting);
+  const radius = tk === 'area' ? 3 * TILE : tk === 'ground' ? TILE : 22;
+  return { x: w.x, y: w.y, radius, valid: validTarget(casting, castContext(), w) };
+}
+
+function tryCast(wx: number, wy: number): void {
+  if (!casting) return;
+  const r = casting;
+  const ctx = castContext();
+  const cost = manaCost(r);
+  const p = { x: wx, y: wy };
+  if (resources.mana < cost) { flashHint(`Not enough mana (${resources.mana | 0}/${cost})`); return; }
+  if (!validTarget(r, ctx, p)) { flashHint('Invalid target'); return; }
+  resources.mana -= cost;
+  const msg = castRitual(r, ctx, p);
+  flashHint(msg);
+  casting = null;
+  magicEl.value = '';
+}
+
 for (const { job, label, hint } of JOB_BUTTONS) {
   const b = document.createElement('button');
   b.textContent = label; b.title = hint; b.dataset.job = job;
@@ -401,6 +489,7 @@ function flashHint(text: string): void {
 
 // ---- sim step ----
 function step(dt: number): void {
+  simTime += dt;
   const pan = PAN_SPEED * dt / renderer.camera.zoom;
   if (keys.has('w') || keys.has('arrowup')) renderer.camera.y -= pan;
   if (keys.has('s') || keys.has('arrowdown')) renderer.camera.y += pan;
@@ -429,11 +518,31 @@ function step(dt: number): void {
   const completed = researchTick(research, data, dt, thinkersAtFire);
   if (completed) flashHint(`Research complete: ${completed}`);
 
+  // Worshippers generate mana at religious buildings (capacity-capped).
+  for (const u of units) worshipTick(u, buildings, resources, dt);
+
+  // Magic zones: DoT damage + expiry.
+  tickZones(zones, units, buildings, dt, simTime);
+
+  // Dead/destroyed entities sweep.
+  for (let i = buildings.length - 1; i >= 0; i--) {
+    if (buildings[i].hp <= 0) buildings.splice(i, 1);
+  }
+
+  // Particles.
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life += dt;
+    if (p.life >= p.maxLife) { particles.splice(i, 1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 60 * dt;
+  }
+
   // Per-unit: jobs FSM picks targets, updateUnit applies movement + fog.
   const ctx: JobContext = { units, research, onBirth: spawnChild };
   for (const u of units) {
     updateJobs(u, world, buildings, resources, dt, null, ctx);
-    updateUnit(u, world, dt, events);
+    const slow = zoneSpeedMult(zones, u.pos.x, u.pos.y, simTime);
+    updateUnit(u, world, dt * slow, events, simTime);
   }
   world.endTick();
 }
@@ -444,9 +553,10 @@ function hud(): void {
   if (++hudTick % 15 !== 0) return;
   const sel = selectedUnits();
   const rp = researchProgress(research, data);
+  const manaCap = manaCapacity(buildings);
   hudEl.textContent =
     `seed ${seed} · food ${resources.food | 0} · wood ${resources.wood | 0} · stone ${resources.stone | 0} · bone ${resources.bone | 0} · gold ${resources.gold | 0} · silver ${resources.silver | 0}\n` +
-    `units ${units.filter(u => u.alive).length} · selected ${sel.length} · speed ${engine.speed}x · ${engine.paused ? 'PAUSED' : 'running'}` +
+    `☁ mana ${resources.mana | 0}/${manaCap} · units ${units.filter(u => u.alive).length} · selected ${sel.length} · ${engine.speed}x · ${engine.paused ? 'PAUSED' : 'running'}` +
     (rp ? `\nresearch: ${rp.name} ${Math.round(rp.frac * 100)}%` : '');
 
   // unit card: first selected unit's stats (original design until M9 panels)
@@ -469,7 +579,9 @@ function hud(): void {
 }
 
 const engine = new Engine(step, alpha => {
-  renderer.render(world, units, buildings, selected, alpha, performance.now(), ghostForMouse());
+  renderer.render(world, units, buildings, selected, alpha, performance.now(), ghostForMouse(), {
+    particles, zones, spell: spellGhost(),
+  });
   hud();
 });
 

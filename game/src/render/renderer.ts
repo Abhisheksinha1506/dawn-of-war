@@ -7,6 +7,7 @@ import type { Unit } from '../sim/unit';
 import type { Building } from '../sim/building';
 import { buildingCenter, buildingSize } from '../sim/building';
 import { FOG_HIDDEN, FOG_EXPLORED, FOG_VISIBLE, type Job, type Terrain } from '../core/types';
+import type { Particle, Zone } from '../sim/magic';
 
 export class Camera {
   x = 0; y = 0;          // world px at screen center
@@ -244,6 +245,12 @@ export class Renderer {
   render(world: World, units: Unit[], buildings: Building[], selected: ReadonlySet<number>, alpha: number, timeMs: number,
     /** Placement ghost: footprint tiles tinted by validity (M4). */
     ghost?: { kind: string; tx: number; ty: number; state: 'ok' | 'poor' | 'bad' } | null,
+    /** Magic FX: particles, persistent zones, spell targeting reticle (M5). */
+    fx?: {
+      particles?: Particle[];
+      zones?: Zone[];
+      spell?: { x: number; y: number; radius: number; valid: boolean } | null;
+    },
   ): void {
     const { ctx, camera } = this;
     const w = this.canvas.width, h = this.canvas.height;
@@ -308,6 +315,44 @@ export class Renderer {
           ctx.strokeRect((ghost.tx + x) * TILE + 0.5, (ghost.ty + y) * TILE + 0.5, TILE - 1, TILE - 1);
         }
       }
+    }
+
+    // spell zones (tarpit/plague/tornado/geyser) — translucent ground circles
+    if (fx?.zones) {
+      const zoneCols: Record<string, string> = {
+        tarpit: '58,42,26', plague: '96,160,64', tornado: '192,200,208', geyser: '64,192,224',
+      };
+      for (const z of fx.zones) {
+        ctx.fillStyle = `rgba(${zoneCols[z.kind] ?? '128,128,128'},0.25)`;
+        ctx.beginPath(); ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = `rgba(${zoneCols[z.kind] ?? '128,128,128'},0.7)`;
+        ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    // spell targeting reticle
+    if (fx?.spell) {
+      const sp = fx.spell;
+      ctx.strokeStyle = sp.valid ? 'rgba(120,255,140,0.9)' : 'rgba(255,80,80,0.9)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.radius, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sp.x - 8, sp.y); ctx.lineTo(sp.x + 8, sp.y);
+      ctx.moveTo(sp.x, sp.y - 8); ctx.lineTo(sp.x, sp.y + 8);
+      ctx.stroke();
+    }
+
+    // particles (world space)
+    if (fx?.particles) {
+      for (const pt of fx.particles) {
+        const a = 1 - pt.life / pt.maxLife;
+        ctx.globalAlpha = Math.max(0, a);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
     }
 
     ctx.restore();

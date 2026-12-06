@@ -32,6 +32,14 @@ export function makeUnitState(): UnitState {
   };
 }
 
+export interface Buff {
+  /** effect key: 'armor' | 'str' | 'spd' | 'smarts' | 'sight' | 'waterwalk' | 'petrified' */
+  kind: string;
+  amount: number;
+  /** sim-time seconds when the buff expires (Infinity = permanent) */
+  until: number;
+}
+
 export interface Unit {
   id: number;
   kind: string;            // entity key, e.g. 'cromagnon_male'
@@ -42,6 +50,10 @@ export interface Unit {
   sightRadius: number;     // tiles
   stats: Stats;
   state: UnitState;
+  /** timed status effects from rituals (M5) */
+  buffs: Buff[];
+  hp: number;
+  maxHp: number;
   alive: boolean;
 }
 
@@ -59,16 +71,48 @@ export function makeUnit(
     sightRadius,
     stats,
     state: makeUnitState(),
+    buffs: [],
+    // HP formula is original design — sources give no unit HP (wiki/12).
+    hp: 30 + stats.str * 10 + stats.armor * 5,
+    maxHp: 30 + stats.str * 10 + stats.armor * 5,
     alive: true,
   };
 }
 
+// ---- buffs (M5 rituals) ----
+
+export function pruneBuffs(u: Unit, now: number): void {
+  if (u.buffs.length) u.buffs = u.buffs.filter(b => b.until > now);
+}
+
+export function hasBuff(u: Unit, kind: string, now: number): boolean {
+  return u.buffs.some(b => b.kind === kind && b.until > now);
+}
+
+/** Sum of amounts for a stat-kind buff (armor/str/spd/smarts/sight). */
+export function buffAmount(u: Unit, kind: string, now: number): number {
+  let n = 0;
+  for (const b of u.buffs) if (b.kind === kind && b.until > now) n += b.amount;
+  return n;
+}
+
+export function addBuff(u: Unit, kind: string, amount: number, until: number): void {
+  u.buffs.push({ kind, amount, until });
+}
+
+/** Effective stat = base + active buffs (combat in M6 uses these). */
+export function effectiveStat(u: Unit, stat: keyof Stats, now: number): number {
+  return u.stats[stat] + buffAmount(u, stat, now);
+}
+
 /** Advance a unit toward its target; reveals fog. Returns true if arrived. */
-export function updateUnit(u: Unit, world: World, dt: number, events?: { emit: (e: 'fog.revealed', p: { x: number; y: number }) => void }): boolean {
+export function updateUnit(u: Unit, world: World, dt: number, events?: { emit: (e: 'fog.revealed', p: { x: number; y: number }) => void }, now = 0): boolean {
   if (!u.alive) return false;
+  pruneBuffs(u, now);
   // Units always reveal fog around themselves, moving or not.
-  world.reveal(u.pos.x, u.pos.y, u.sightRadius, events as never);
-  if (!u.target) return false;
+  const sight = u.sightRadius + buffAmount(u, 'sight', now);
+  world.reveal(u.pos.x, u.pos.y, sight, events as never);
+  if (!u.target || hasBuff(u, 'petrified', now)) return false;
   const dx = u.target.x - u.pos.x, dy = u.target.y - u.pos.y;
   const dist = Math.hypot(dx, dy);
   const step = u.speed * dt;
@@ -80,8 +124,11 @@ export function updateUnit(u: Unit, world: World, dt: number, events?: { emit: (
     u.pos.y += (dy / dist) * step;
   }
   // Continuous collision-ish clamp: don't enter water/rock tiles.
+  // Water Walking ritual grants temporary water traversal (wiki/05).
   const tx = Math.floor(u.pos.x / TILE), ty = Math.floor(u.pos.y / TILE);
-  if (!world.isWalkable(tx, ty)) {
+  const walkable = world.isWalkable(tx, ty) ||
+    (hasBuff(u, 'waterwalk', now) && world.terrainAt(tx, ty) === 'water');
+  if (!walkable) {
     // slide: revert to tile center of previous walkable neighbor — simple push-out
     u.pos.x -= (dx / dist) * step * 0.5;
     u.pos.y -= (dy / dist) * step * 0.5;

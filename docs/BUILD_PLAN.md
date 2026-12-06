@@ -269,12 +269,16 @@ bones salvageable; Neanderthal demo mission winnable.
 Deferred to M8: dinosaurs/egg-capture, wildlife hazards, and the
 actual demo-mission win condition (needs mission scripting).
 
-### M7 — Research *(runnable: tech tree)*
+### M7 — Research ✅ DONE
 Thinker research at campfire, all documented tracks, "next in branch"
-auto-advance, bonuses applied (carving multiples, wheat bonus,
-breeding unlocks, weapon damage, refill rate, gold bonus).
+auto-advance, bonuses applied (carving multiples, wheat/yak/beehive
+yields, weapon damage, refill rate, gold bonus). Per-faction research
+states; node costs paid in wood (original design); RESEARCH dropdown
+focus picker; unlock flags consumed by M8.
 **Accept:** research Roads → road buildable + stone bonus;
 T-Rex breeding → T-Rex available in Saurian missions.
+*Status: done (50 tests). Unit/vehicle spawn gating lands with M8
+production/scenario code.*
 
 ### M8 — Campaigns & skirmish *(runnable: full game)*
 All 31 missions loadable: map layouts, starting states, scripted

@@ -280,12 +280,18 @@ T-Rex breeding → T-Rex available in Saurian missions.
 *Status: done (50 tests). Unit/vehicle spawn gating lands with M8
 production/scenario code.*
 
-### M8 — Campaigns & skirmish *(runnable: full game)*
-All 31 missions loadable: map layouts, starting states, scripted
-objectives/triggers, win/lose + scoring, per-mission hint scripts,
-campaign select (3 factions × difficulty), skirmish mode vs AI.
+### M8 — Campaigns & skirmish ✅ DONE
+All 31 missions loadable via procedurally generated scenario specs
+(no .scn survives → seeded layouts; documented original design),
+12 objective types, win/lose + score screen, help-script hints,
+campaign select with localStorage progress, skirmish mode, tribe AI
+(jobs/builds/research/raids), egg-capture→hatch dinosaurs with
+research-gated T-Rex, wildlife hazards.
 **Accept:** every mission in missions.json completable; objectives
 fire correctly; score screen shows documented stat fields.
+*Status: done (63 tests). Caveat: mission layouts are generated, not
+hand-authored; special mechanics (escort/assassinate/activateTemple)
+are approximations of the source text.*
 
 ### M9 — Polish, audio, save, ship *(runnable: release build)*
 Synth SFX for all 125 events, ambient music, save/load (quick +

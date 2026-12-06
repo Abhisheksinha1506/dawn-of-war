@@ -1,7 +1,7 @@
 // Shared enums & interfaces. Values mirror wiki-documented game concepts;
 // numeric IDs match entities.json / research.json where applicable.
 
-export type FactionId = 'cromagnon' | 'neanderthal' | 'saurian';
+export type FactionId = 'cromagnon' | 'neanderthal' | 'saurian' | 'wildlife';
 export type Religion = 'EARTH' | 'SKY' | 'DEATH';
 export type GodType = Religion | 'ALL';
 
@@ -12,12 +12,12 @@ export type Job =
   | 'worshipper' | 'parent'
   | 'hero' | 'shaman' | 'zombie' | 'none';
 
-export type ResourceKind = 'food' | 'wood' | 'stone' | 'bone' | 'gold' | 'silver' | 'mana';
+export type ResourceKind = 'food' | 'wood' | 'stone' | 'bone' | 'gold' | 'silver' | 'mana' | 'egg';
 
 export type Resources = Record<ResourceKind, number>;
 
 export const ZERO_RESOURCES: Resources = {
-  food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0,
+  food: 0, wood: 0, stone: 0, bone: 0, gold: 0, silver: 0, mana: 0, egg: 0,
 };
 
 /** Base stat block — fields transcribed from Definitions.ini. */
@@ -57,8 +57,8 @@ export type Terrain =
   | 'water' | 'sand' | 'grass' | 'dirt' | 'forest'
   | 'rock' | 'snow' | 'swamp';
 
-/** Resource nodes gatherers harvest. */
-export type NodeKind = 'tree' | 'rock' | 'food' | 'bone' | 'gold' | 'silver';
+/** Resource nodes gatherers harvest. 'egg' = saurian egg-capture (M8). */
+export type NodeKind = 'tree' | 'rock' | 'food' | 'bone' | 'gold' | 'silver' | 'egg';
 
 export interface Vec2 { x: number; y: number }
 

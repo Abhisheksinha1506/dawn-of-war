@@ -145,21 +145,28 @@ notes per section. Effort: S/M/L. Wiki links specify behavior.
   units — consumed by M8 scenario/production gating. Effort M.
 - [x] Per-faction research states (AI tribes research too). Effort S.
 
-## Milestone 8 — Campaigns & skirmish (BUILD_PLAN M8)
+## Milestone 8 — Campaigns & skirmish (BUILD_PLAN M8) ✅ DONE
 
-- [ ] Mission runtime: layout load, starting state, objective triggers
-  (kill-count, population, rescue, escort, timed), win/lose, score
-  screen (documented stat fields). Effort L. → `wiki/07`, `wiki/06`
-- [ ] Campaign select: 3 factions × difficulty (Low/Med/High per
-  text.ini). Effort S.
-- [ ] Author all 31 missions: layouts, triggers, hint scripts.
-  **Longest task — start with demo mission, then Cro-Magnon order.**
-  Effort XL. → `wiki/07`, `wiki/08`
-- [ ] Hint/toast system driven by help-scripts.json; skippable. Effort M.
-- [ ] Skirmish mode vs AI tribes **[original design]**. Effort L.
-- [ ] Tribe AI: job auto-assignment, build orders, research picks,
-  war/defense behavior, mission-scripted behaviors (escort/defend/
-  assassinate). Effort L. → `wiki/12` (AI unknown → approximation)
+- [x] Mission runtime: objective engine (defeat/population/survive/
+  escort/activateTemple/assassinate/spellDefeat/captureEggs/
+  researchDefeat/buildDefeat/protect/mineGold), win/lose, score
+  screen, per-mission stats. Effort L. → `wiki/07`, `wiki/06`
+- [x] Campaign select: demo + 3 campaigns × mission lists; progress
+  persisted in localStorage. Effort S.
+- [x] All 31 missions loadable via procedural scenario specs
+  (no .scn survives → seeded generation; compositions scale with
+  mission index + faction difficulty). Effort XL→L (generated).
+  → `wiki/07`, `wiki/12`
+- [x] Hint/toast system driven by help-scripts.json turn→time map,
+  skippable via timeout. Effort M.
+- [x] Skirmish mode vs AI tribes (faction pick + seeded map).
+  Effort L.
+- [x] Tribe AI: job auto-assign by need ratios, signpost build
+  orders, rotating research tracks, warband raids. Effort L.
+  → `wiki/12` (approximation, documented)
+- [x] Dinosaurs via egg-capture→nest→hatch (T-Rex gated by
+  research unlock); wildlife hazards hostile to all tribes.
+  Effort M.
 
 ## Milestone 9 — Polish, audio, save, ship (BUILD_PLAN M9)
 

@@ -31,6 +31,8 @@ export interface JobContext {
   research?: ResearchState;
   /** Called when gestation completes; returns the newborn (added to `units`). */
   onBirth?: (parentA: Unit, parentB: Unit, at: Vec2) => Unit | null;
+  /** Called when an egg is delivered to a nest (saurian egg-capture, M8). */
+  onEggDeliver?: (carrier: Unit, nest: Building) => void;
 }
 
 /** 'male' | 'female' | 'na' from the entity key (saurians are female-only). */
@@ -84,7 +86,7 @@ function nearestDropoff(u: Unit, buildings: Building[]): Building | null {
 }
 
 function nearestNode(u: Unit, world: World, kind: ResourceKind): { id: number; x: number; y: number } | null {
-  const map: Partial<Record<ResourceKind, string>> = { wood: 'tree', stone: 'rock', food: 'food', bone: 'bone', gold: 'gold', silver: 'silver' };
+  const map: Partial<Record<ResourceKind, string>> = { wood: 'tree', stone: 'rock', food: 'food', bone: 'bone', gold: 'gold', silver: 'silver', egg: 'egg' };
   const want = map[kind];
   let best: { id: number; x: number; y: number } | null = null, bd = Infinity;
   for (const n of world.nodes) {
@@ -214,6 +216,16 @@ export function updateJobs(
     case 'depositing': {
       const drop = nearestDropoff(u, buildings);
       if (!drop || !s.carryKind) { s.phase = 'idle'; break; }
+      // Egg delivery: hand off to the nest → hatch callback (saurian, M8).
+      if (s.carryKind === 'egg') {
+        if (drop.kind.includes('nest')) {
+          s.carryAmount = 0; s.carryKind = null; s.phase = 'idle';
+          ctx?.onEggDeliver?.(u, drop);
+        } else {
+          s.phase = 'idle'; // no nest: drop the order
+        }
+        break;
+      }
       s.workTimer += dt;
       if (s.workTimer >= WORK_TICK) {
         s.workTimer -= WORK_TICK;

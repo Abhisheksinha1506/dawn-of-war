@@ -1,11 +1,11 @@
-// Boot: load content data, build world + starter village, wire input + loop.
-// M2 scope: real tribesfolk stats, selection (click/drag-box), five jobs,
-// gather loop to dropoff buildings. Combat/magic/construction in later Ms.
+// Boot + game orchestration: content data, scenario setup, input, loop,
+// mission runtime, tribe AI, hint scripts, and screen flow (M8).
+// Sim stays DOM-free; this file owns all DOM/canvas wiring.
 
-import { World, TILE, seedFromQuery, centerOf } from './sim/world';
+import { World, TILE, seedFromQuery } from './sim/world';
 import { loadData } from './core/data';
-import { makeUnit, updateUnit, orderMove, type Unit, type UnitState } from './sim/unit';
-import { makeBuilding, makeSignpost, canPlace, buildingCenter, buildingSize, type Building } from './sim/building';
+import { makeUnit, updateUnit, orderMove, type Unit } from './sim/unit';
+import { makeSignpost, canPlace, buildingCenter, buildingSize, type Building } from './sim/building';
 import { assignJob, updateJobs, unitSex, FOOD_PER_UNIT_PER_SEC, type JobContext } from './sim/jobs';
 import { updateCombat } from './sim/combat';
 import { makeResearch, researchTick, researchProgress, setFocusTrack, currentNodeCost, type ResearchState } from './sim/research';
@@ -15,14 +15,22 @@ import {
   type Particle, type Ritual, type Zone,
 } from './sim/magic';
 import { mulberry32 } from './core/rng';
-import type { Religion, Stats } from './core/types';
+import type { Job, Religion, Resources, FactionId, Stats, ResourceKind, BuildingDef } from './core/types';
+import { ZERO_RESOURCES } from './core/types';
 import { Renderer } from './render/renderer';
 import { Engine } from './core/engine';
 import { EventBus } from './core/events';
-import { ZERO_RESOURCES, type FactionId, type Job, type ResourceKind, type Resources } from './core/types';
+import {
+  campaignList, campaignMissions, scenarioForMission, skirmishSpec, sandboxSpec,
+  populateScenario, makeMissionState, missionTick,
+  type MissionSpec, type MissionState,
+} from './sim/mission';
+import { makeAiBrains, aiTick } from './sim/ai';
+import { showScreen, type ScreenHandlers, type EndStats } from './ui/screens';
 
 const MAP_W = 64, MAP_H = 64;
-const START_UNITS = 4; // tutorial opening state (help script): 4 tribesfolk
+/** help-script "turn" units → seconds (original design; scripts are turn-based). */
+const HINT_TURN_SECONDS = 0.15;
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const hudEl = document.getElementById('hud') as HTMLDivElement;
@@ -30,216 +38,182 @@ const unitCardEl = document.getElementById('unitcard') as HTMLDivElement;
 const selboxEl = document.getElementById('selbox') as HTMLDivElement;
 const events = new EventBus();
 
-const seed = seedFromQuery(location.search);
+const querySeed = seedFromQuery(location.search);
 const data = loadData();
-const world = new World(MAP_W, MAP_H, seed, events);
 const renderer = new Renderer(canvas, window.innerWidth, window.innerHeight);
 
-// ---- game state ----
-// Starting resources per tutorial ("you start with ... 10 wood, 10 stone").
-// M6: resources are per-faction; the player uses the 'cromagnon' store.
-const factionRes: Record<FactionId, Resources> = {
-  cromagnon: { ...ZERO_RESOURCES, wood: 10, stone: 10 },
-  neanderthal: { ...ZERO_RESOURCES },
-  saurian: { ...ZERO_RESOURCES },
-};
-const resources = factionRes.cromagnon; // player alias (HUD, casting)
-const buildings: Building[] = [];
-const units: Unit[] = [];
+// ---- mutable game state (rebuilt per scenario) ----
+let world = new World(MAP_W, MAP_H, querySeed, events);
+let buildings: Building[] = [];
+let units: Unit[] = [];
 const selected = new Set<number>();
-// Per-faction research trees (M7/M8): each tribe's Thinkers advance its own.
-const researchByFaction: Record<FactionId, ResearchState> = {
-  cromagnon: makeResearch(), neanderthal: makeResearch(), saurian: makeResearch(),
+const factionRes: Record<FactionId, Resources> = {
+  cromagnon: { ...ZERO_RESOURCES }, neanderthal: { ...ZERO_RESOURCES },
+  saurian: { ...ZERO_RESOURCES }, wildlife: { ...ZERO_RESOURCES },
 };
-const research = researchByFaction.cromagnon; // player alias (UI, placement)
-const birthRng = mulberry32(seed ^ 0xb17b);
+const researchByFaction: Record<FactionId, ResearchState> = {
+  cromagnon: makeResearch(), neanderthal: makeResearch(), saurian: makeResearch(), wildlife: makeResearch(),
+};
+const aiBrains = makeAiBrains();
+let playerFaction: FactionId = 'cromagnon';
+let research = researchByFaction.cromagnon; // player alias (rebound per scenario)
+let playerReligion: Religion = 'SKY';
+let resources = factionRes.cromagnon;        // player alias (rebound per scenario)
 
-// ---- magic state (M5) ----
-const PLAYER_RELIGION = data.factions.factions.cromagnon.religion as Religion;
+let mission: MissionState | null = null;
+let missionSpec: MissionSpec | null = null;
 let simTime = 0;
 const particles: Particle[] = [];
 const zones: Zone[] = [];
 let casting: Ritual | null = null;
-const castRng = mulberry32(seed ^ 0xca57);
+const castRng = mulberry32(querySeed ^ 0xca57);
+const birthRng = mulberry32(querySeed ^ 0xb17b);
 
-// ---- construction (M4) ----
-// Player faction's buildable set: culture buildings from factions.json +
-// shared structures. Altars/temples excluded — ritual-created per wiki/04
-// [inferred]; marker_post is the internal signpost, ruins is salvage-only.
+// eggs in transit to hatch (saurian egg-capture)
+interface PendingHatch { kind: string; faction: FactionId; pos: { x: number; y: number }; timer: number }
+const pendingHatches: PendingHatch[] = [];
+const EGG_HATCH_TIME = 25; // seconds — original design
+
+// hint script state
+let hintScript: { steps: { turn: number; text: string }[] } | null = null;
+let nextHintIdx = 0;
+
+// progression: which missions are done (localStorage)
+const PROGRESS_KEY = 'dow_progress_v1';
+function loadProgress(): Record<string, boolean> {
+  try { return JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? '{}'); } catch { return {}; }
+}
+const progress = loadProgress();
+function saveProgress(): void { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); }
+
+// ================= scenario lifecycle =================
+
+function buildingDefOf(kind: string) {
+  return (data.entities.buildings as Record<string, BuildingDef>)[kind];
+}
+
+/** Full scenario reset: new world, populate, reset meta state. */
+function startScenario(spec: MissionSpec): void {
+  world = new World(MAP_W, MAP_H, spec.seed, events);
+  buildings = []; units.length = 0;
+  selected.clear(); particles.length = 0; zones.length = 0; pendingHatches.length = 0;
+  casting = null; placing = null; simTime = 0; nextHintIdx = 0;
+
+  playerFaction = spec.playerFaction;
+  playerReligion = (data.factions.factions as Record<string, { religion: Religion }>)[playerFaction].religion;
+  for (const f of Object.keys(factionRes) as FactionId[]) {
+    for (const k of Object.keys(ZERO_RESOURCES) as (keyof Resources)[]) factionRes[f][k] = 0;
+    researchByFaction[f] = makeResearch();
+  }
+  research = researchByFaction[playerFaction];
+  resources = factionRes[playerFaction];
+
+  missionSpec = spec;
+  mission = makeMissionState(spec); // sandbox specs use wipe-checks inside missionTick
+  endScreenShown = false;
+
+  const center = populateScenario(spec, mission, world, units, buildings, factionRes, researchByFaction);
+  renderer.camera.x = center.x; renderer.camera.y = center.y;
+
+  // hint script for this mission
+  const scripts = data.helpScripts as unknown as Record<string, { steps: { turn: number; text: string }[] }>;
+  hintScript = spec.helpScript ? scripts[spec.helpScript] ?? null : null;
+
+  // rebuild dynamic UI for the new faction/religion
+  rebuildMenus();
+  showScreen('hud', { handlers });
+  flashHint(`${spec.title} — ${spec.name}`);
+}
+
+/** Rebuild build/magic/research menus for the current player faction. */
+function rebuildMenus(): void {
+  buildEl.innerHTML = '<option value="">— pick —</option>';
+  for (const kind of buildMenuKinds()) {
+    const def = buildingDefOf(kind);
+    if (!def) continue;
+    const opt = document.createElement('option');
+    opt.value = kind;
+    opt.textContent = `${def.name} (${def.wood}w ${def.stone}s)`;
+    buildEl.appendChild(opt);
+  }
+  magicEl.innerHTML = '<option value="">— pick —</option>';
+  for (const r of availableRituals(playerReligion)) {
+    const opt = document.createElement('option');
+    opt.value = String(r.id);
+    opt.textContent = `${r.name} (${manaCost(r)} mana)`;
+    magicEl.appendChild(opt);
+  }
+  researchMenuEl.innerHTML = '<option value="">auto</option>';
+  const tracks = data.research.tracks as unknown as Record<string, { name: string }>;
+  for (const [id, t] of Object.entries(tracks)) {
+    const opt = document.createElement('option');
+    opt.value = id; opt.textContent = t.name;
+    researchMenuEl.appendChild(opt);
+  }
+}
+
+// ================= construction menu =================
+
 const SHARED_BUILDINGS = [
   'campfire', 'yak_corral', 'bee_hive', 'wheat_field',
   'water_cistern', 'poison_cistern', 'medicine_cistern', 'tar_cistern',
   'earth_totem', 'death_totem', 'sky_totem',
   'rock_shrine', 'rock_idol', 'road', 'trench', 'wood_field',
 ];
-/** Buildings gated behind research unlocks (research.json effects). */
 const UNLOCK_REQUIRED: Record<string, string> = { road: 'unlockBuilding:road' };
 
 function buildMenuKinds(): string[] {
-  const f = data.factions.factions.cromagnon;
+  const f = (data.factions.factions as Record<string, { hut: string; carver: string; armory: string }>)[playerFaction];
   return [f.hut, f.carver, f.armory, ...SHARED_BUILDINGS];
 }
 
-/** kind currently in placement mode (null = none). */
 let placing: string | null = null;
-/** last mouse position in screen px (for ghost preview). */
 let lastMouse = { x: 0, y: 0 };
 
-function entityStats(kind: string) {
-  const def = (data.entities.units as Record<string, { str: number; spd: number; smarts: number; spirit: number; armor: number }>)[kind];
-  return def ? { str: def.str, spd: def.spd, smarts: def.smarts, spirit: def.spirit, armor: def.armor } : undefined;
-}
-function buildingDef(kind: string) {
-  return (data.entities.buildings as Record<string, Parameters<typeof makeBuilding>[1]>)[kind];
+function placementState(kind: string, tx: number, ty: number): 'ok' | 'poor' | 'bad' {
+  const unlock = UNLOCK_REQUIRED[kind];
+  if (unlock && !research.unlocks[unlock]) return 'bad';
+  if (!canPlace(world, buildings, kind, tx, ty)) return 'bad';
+  const def = buildingDefOf(kind);
+  if (def && (resources.wood < def.wood || resources.stone < def.stone)) return 'poor';
+  return 'ok';
 }
 
-// ---- starter village: hut + campfire + totem near map center (original design:
-// scenario setups land in M8; this mirrors the tutorial's opening state) ----
-const start = centerOf(world);
-const startTile = { x: Math.floor(start.x / TILE), y: Math.floor(start.y / TILE) };
+function ghostForMouse(): { kind: string; tx: number; ty: number; state: 'ok' | 'poor' | 'bad' } | null {
+  if (!placing) return null;
+  const w = renderer.camera.screenToWorld(lastMouse.x, lastMouse.y);
+  const { w: bw, h: bh } = buildingSize(placing);
+  const tx = Math.floor(w.x / TILE) - Math.floor(bw / 2);
+  const ty = Math.floor(w.y / TILE) - Math.floor(bh / 2);
+  return { kind: placing, tx, ty, state: placementState(placing, tx, ty) };
+}
 
-function tryPlace(kind: string, dx: number, dy: number): Building | null {
-  const def = buildingDef(kind);
-  if (!def) return null;
-  for (let r = 0; r < 12; r++) {
-    for (let a = 0; a < 16; a++) {
-      const tx = startTile.x + dx + Math.round(Math.cos(a / 16 * Math.PI * 2) * r);
-      const ty = startTile.y + dy + Math.round(Math.sin(a / 16 * Math.PI * 2) * r);
-      if (canPlace(world, buildings, kind, tx, ty)) {
-        const b = makeBuilding(kind, def, 'cromagnon', tx, ty);
-        buildings.push(b);
-        return b;
-      }
-    }
+function confirmPlacement(wx: number, wy: number): void {
+  if (!placing) return;
+  const kind = placing;
+  const def = buildingDefOf(kind);
+  const markerDef = buildingDefOf('marker_post');
+  if (!def || !markerDef) { placing = null; return; }
+  const { w: bw, h: bh } = buildingSize(kind);
+  const tx = Math.floor(wx / TILE) - Math.floor(bw / 2);
+  const ty = Math.floor(wy / TILE) - Math.floor(bh / 2);
+  if (placementState(kind, tx, ty) === 'bad') {
+    flashHint('Cannot build there');
+    return;
   }
-  return null;
+  buildings.push(makeSignpost(kind, def, markerDef, playerFaction, tx, ty));
+  placing = null;
+  flashHint(`Signpost placed — a Builder will construct the ${def.name}`);
 }
 
-tryPlace('cromagnon_hut', 0, 0);
-tryPlace('campfire', 4, 0);
-tryPlace('earth_totem', -4, 0);
+// ================= magic =================
 
-// starting tribesfolk — real stats from entities.json
-const unitKinds = ['cromagnon_male', 'cromagnon_female'];
-for (let i = 0; i < START_UNITS; i++) {
-  const kind = unitKinds[i % 2];
-  const stats = entityStats(kind);
-  const speed = (stats?.spd ?? 5) * 18; // stat→px/s mapping: original design
-  const u = makeUnit(kind, 'cromagnon' as FactionId,
-    { x: start.x + ((i % 3) - 1) * 36, y: start.y + Math.floor(i / 3) * 30 - 15 },
-    speed, 4, stats);
-  units.push(u);
-}
-
-// ---- enemy village (M6): a Neanderthal tribe east of the player ----
-// Composition is original design (scenario setups land in M8).
-const enemyStart = { x: start.x + 18 * TILE, y: start.y - 6 * TILE };
-const enemyTile = { x: Math.floor(enemyStart.x / TILE), y: Math.floor(enemyStart.y / TILE) };
-function tryPlaceEnemy(kind: string, dx: number, dy: number): Building | null {
-  const def = buildingDef(kind);
-  if (!def) return null;
-  for (let r = 0; r < 14; r++) {
-    for (let a = 0; a < 16; a++) {
-      const tx = enemyTile.x + dx + Math.round(Math.cos(a / 16 * Math.PI * 2) * r);
-      const ty = enemyTile.y + dy + Math.round(Math.sin(a / 16 * Math.PI * 2) * r);
-      if (canPlace(world, buildings, kind, tx, ty)) {
-        const b = makeBuilding(kind, def, 'neanderthal', tx, ty);
-        buildings.push(b);
-        return b;
-      }
-    }
-  }
-  return null;
-}
-tryPlaceEnemy('neanderthal_hut', 0, 0);
-tryPlaceEnemy('earth_totem', 4, 0);
-tryPlaceEnemy('neanderthal_carver', -4, 2);
-// enemy roster: 2 warriors, 2 gatherers (wood), 1 warrior_shamen? keep simple
-const enemyKinds: { kind: string; job: 'warrior' | 'gatherer' }[] = [
-  { kind: 'neanderthal_male', job: 'warrior' },
-  { kind: 'neanderthal_male', job: 'warrior' },
-  { kind: 'neanderthal_female', job: 'gatherer' },
-  { kind: 'neanderthal_female', job: 'gatherer' },
-  { kind: 'neanderthal_male', job: 'warrior' },
-];
-enemyKinds.forEach(({ kind, job }, i) => {
-  const stats = entityStats(kind);
-  const u = makeUnit(kind, 'neanderthal' as FactionId,
-    { x: enemyStart.x + ((i % 3) - 1) * 36, y: enemyStart.y + Math.floor(i / 3) * 30 - 15 },
-    (stats?.spd ?? 5) * 18, 5, stats);
-  if (job === 'gatherer') { assignJob(u, 'gatherer'); u.state.gatherKind = 'wood'; }
-  else assignJob(u, 'warrior');
-  units.push(u);
-});
-renderer.camera.x = start.x; renderer.camera.y = start.y;
-
-// ---- selection helpers ----
-function unitAtWorld(wx: number, wy: number, faction?: FactionId): Unit | null {
-  let best: Unit | null = null, bd = 18 * 18;
-  for (const u of units) {
-    if (!u.alive) continue;
-    if (faction && u.faction !== faction) continue;
-    const d = (u.pos.x - wx) ** 2 + (u.pos.y - wy) ** 2;
-    if (d < bd) { bd = d; best = u; }
-  }
-  return best;
-}
-
-function nodeAtWorld(wx: number, wy: number) {
-  const tx = Math.floor(wx / TILE), ty = Math.floor(wy / TILE);
-  return world.nodes.find(n => n.x === tx && n.y === ty && n.amount > 0) ?? null;
-}
-
-function selectedUnits(): Unit[] {
-  return units.filter(u => u.alive && selected.has(u.id));
-}
-
-function issueGatherOrder(kind: ResourceKind): void {
-  for (const u of selectedUnits()) {
-    if (u.state.job === 'gatherer') u.state.gatherKind = kind;
-  }
-}
-
-// ---- breeding ----
-
-/** Newborn stats: each stat rolled uniformly within the parents' range
- *  (bounded inheritance — exact genetics formula unknown, wiki/12). */
-function inheritStats(a: Stats, b: Stats): Stats {
-  const roll = (x: number, y: number) => x + Math.floor(birthRng() * (Math.abs(y - x) + 1)) * Math.sign(y - x || 1);
-  return {
-    str: roll(a.str, b.str), spd: roll(a.spd, b.spd),
-    smarts: roll(a.smarts, b.smarts), spirit: roll(a.spirit, b.spirit),
-    armor: roll(a.armor, b.armor),
-  };
-}
-
-/** Child entity key by faction + sex (saurians are female-only per factions.json). */
-function childKind(faction: FactionId, sex: 'male' | 'female'): string {
-  const f = data.factions.factions[faction];
-  return sex === 'male' ? f.maleUnit : f.femaleUnit;
-}
-
-function spawnChild(a: Unit, b: Unit, at: { x: number; y: number }): Unit {
-  const sex = birthRng() < 0.5 ? 'male' : 'female';
-  const kind = childKind(a.faction, sex);
-  const stats = inheritStats(a.stats, b.stats);
-  const speed = (stats.spd || 5) * 18;
-  const child = makeUnit(kind, a.faction, { x: at.x + (birthRng() - 0.5) * 24, y: at.y + (birthRng() - 0.5) * 24 },
-    speed, 4, stats);
-  assignJob(child, 'thinker'); // newborns default to Thinker (wiki/06, stated)
-  units.push(child);
-  return child;
-}
-
-// ---- magic helpers ----
-
-function statsFor(kind: string): Stats | undefined {
+function statsFor(kind: string) {
   const e = data.entities as unknown as Record<string, Record<string, { str: number; spd?: number | null; smarts: number; spirit: number; armor: number }>>;
-  const def = e.units?.[kind] ?? e.dinosaurs?.[kind] ?? e.wildlife?.[kind];
+  const def = e.units?.[kind] ?? e.dinosaurs?.[kind] ?? e.wildlife?.[kind] ?? e.vehicles?.[kind];
   return def ? { str: def.str, spd: def.spd ?? 5, smarts: def.smarts, spirit: def.spirit, armor: def.armor } : undefined;
 }
 
-/** spawnUnit impl for Raise Dead etc. */
 function spawnUnitAt(kind: string, faction: FactionId, pos: { x: number; y: number }): Unit {
   const stats = statsFor(kind) ?? { str: 4, spd: 5, smarts: 5, spirit: 4, armor: 0 };
   const u = makeUnit(kind, faction, pos, (stats.spd || 5) * 18, 4, stats);
@@ -265,14 +239,85 @@ function burstAt(x: number, y: number, color: string, n: number): void {
 function castContext() {
   return {
     world, units, buildings, resources,
-    simTime, rng: castRng, playerFaction: 'cromagnon' as FactionId,
-    playerReligion: PLAYER_RELIGION, particles, zones,
+    simTime, rng: castRng, playerFaction, playerReligion, particles, zones,
     spawnUnit: spawnUnitAt, removeBuilding: removeBuildingAt,
   };
 }
 
-/** Pair selected units as Parents: each gets an opposite-sex partner
- *  (preferring other selected units, else nearest same-faction tribesfolk). */
+function spellGhost(): { x: number; y: number; radius: number; valid: boolean } | null {
+  if (!casting) return null;
+  const w = renderer.camera.screenToWorld(lastMouse.x, lastMouse.y);
+  const tk = targetKind(casting);
+  const radius = tk === 'area' ? 3 * TILE : tk === 'ground' ? TILE : 22;
+  return { x: w.x, y: w.y, radius, valid: validTarget(casting, castContext(), w) };
+}
+
+function tryCast(wx: number, wy: number): void {
+  if (!casting) return;
+  const r = casting;
+  const ctx = castContext();
+  const cost = manaCost(r);
+  const p = { x: wx, y: wy };
+  if (resources.mana < cost) { flashHint(`Not enough mana (${resources.mana | 0}/${cost})`); return; }
+  if (!validTarget(r, ctx, p)) { flashHint('Invalid target'); return; }
+  resources.mana -= cost;
+  if (mission) mission.stats.casts[r.name] = (mission.stats.casts[r.name] ?? 0) + 1;
+  const msg = castRitual(r, ctx, p);
+  flashHint(msg);
+  casting = null;
+  magicEl.value = '';
+}
+
+// ================= breeding =================
+
+function inheritStats(a: Stats, b: Stats): Stats {
+  const roll = (x: number, y: number) => x + Math.floor(birthRng() * (Math.abs(y - x) + 1)) * Math.sign(y - x || 1);
+  return {
+    str: roll(a.str, b.str), spd: roll(a.spd, b.spd),
+    smarts: roll(a.smarts, b.smarts), spirit: roll(a.spirit, b.spirit),
+    armor: roll(a.armor, b.armor),
+  };
+}
+
+function childKind(faction: FactionId, sex: 'male' | 'female'): string {
+  const f = (data.factions.factions as Record<string, { maleUnit: string; femaleUnit: string }>)[faction];
+  return sex === 'male' ? f.maleUnit : f.femaleUnit;
+}
+
+function spawnChild(a: Unit, b: Unit, at: { x: number; y: number }): Unit {
+  const sex = birthRng() < 0.5 ? 'male' : 'female';
+  const kind = childKind(a.faction, sex);
+  const stats = inheritStats(a.stats, b.stats);
+  const child = makeUnit(kind, a.faction,
+    { x: at.x + (birthRng() - 0.5) * 24, y: at.y + (birthRng() - 0.5) * 24 },
+    (stats.spd || 5) * 18, 4, stats);
+  assignJob(child, 'thinker');
+  units.push(child);
+  return child;
+}
+
+/** Egg delivered to a nest → schedule hatch (saurian egg-capture, M8).
+ *  T-Rex eggs only produce a T-Rex once Dinosaur Breeding research completes
+ *  (research.json unlockUnit:trex — stated gating per wiki/06). */
+function onEggDeliver(carrier: Unit, nest: Building): void {
+  const rng = castRng;
+  const rs = researchByFaction[carrier.faction];
+  const trexUnlocked = !!rs.unlocks['unlockUnit:trex'];
+  const raptorUnlocked = !!rs.unlocks['unlockUnit:raptor'];
+  const pteroUnlocked = !!rs.unlocks['unlockUnit:pterodactyl'];
+  const roll = rng();
+  let kind = 'raptor';
+  if (trexUnlocked && roll < 0.25) kind = 'trex';
+  else if (pteroUnlocked && roll < 0.6) kind = 'pterodactyl';
+  else if (!raptorUnlocked && !pteroUnlocked && !trexUnlocked) kind = 'raptor'; // base stock
+  const c = buildingCenter(nest);
+  pendingHatches.push({ kind, faction: carrier.faction, pos: { x: c.x, y: c.y + 20 }, timer: EGG_HATCH_TIME });
+  if (carrier.faction === playerFaction) {
+    if (mission) mission.stats.eggsDelivered++;
+    flashHint(`Egg delivered — a ${kind} will hatch soon`);
+  }
+}
+
 function makeParents(sel: Unit[]): void {
   for (const u of sel) {
     if (u.state.job === 'parent' && u.state.partnerId != null) continue;
@@ -281,7 +326,6 @@ function makeParents(sel: Unit[]): void {
     if (sex === 'na') continue;
     const candidates = units.filter(x => x.alive && x.id !== u.id && x.faction === u.faction &&
       unitSex(x) !== 'na' && unitSex(x) !== sex);
-    // prefer already-selected partners
     const partner = candidates.find(x => selected.has(x.id)) ??
       candidates.sort((p, q) =>
         (p.pos.x - u.pos.x) ** 2 + (p.pos.y - u.pos.y) ** 2 -
@@ -293,7 +337,8 @@ function makeParents(sel: Unit[]): void {
   }
 }
 
-// ---- input ----
+// ================= input =================
+
 const keys = new Set<string>();
 const PAN_SPEED = 600;
 let panning = false, lastMX = 0, lastMY = 0;
@@ -330,17 +375,15 @@ window.addEventListener('mouseup', e => {
   } else if (isClick) {
     handleClick(w0, e.shiftKey);
   } else {
-    // box select — player faction only
     selected.clear();
     for (const u of units) {
-      if (u.alive && u.faction === 'cromagnon' &&
+      if (u.alive && u.faction === playerFaction &&
           u.pos.x >= minX && u.pos.x <= maxX && u.pos.y >= minY && u.pos.y <= maxY) {
         selected.add(u.id);
       }
     }
   }
   dragStart = null;
-  // keep dragRect until next frame clears it visually
 });
 window.addEventListener('mousemove', e => {
   lastMouse = canvasPos(e);
@@ -365,20 +408,18 @@ window.addEventListener('mouseup', () => { selboxEl.style.display = 'none'; });
 
 function handleClick(w: { x: number; y: number }, additive: boolean): void {
   const u = unitAtWorld(w.x, w.y);
-  if (u && u.faction === 'cromagnon') {
+  if (u && u.faction === playerFaction) {
     if (!additive) selected.clear();
     selected.add(u.id);
     return;
   }
-  // clicked empty ground / enemy / node: deselect unless additive
   const node = nodeAtWorld(w.x, w.y);
   if (node && !additive) {
     const gatherers = selectedUnits().filter(x => x.state.job === 'gatherer');
     if (gatherers.length) {
-      // node.kind → resource kind (tree→wood, rock→stone; others pass through)
-      const kind: ResourceKind = node.kind === 'tree' ? 'wood' : node.kind === 'rock' ? 'stone' : node.kind;
+      const kind = node.kind === 'tree' ? 'wood' : node.kind === 'rock' ? 'stone' : node.kind;
       issueGatherOrder(kind);
-      return; // keep selection
+      return;
     }
   }
   if (!additive) selected.clear();
@@ -395,7 +436,6 @@ canvas.addEventListener('click', e => {
   const w = toWorld(p);
   const targets = selectedUnits();
   if (!targets.length) return;
-  // right-click: move order (attack orders land in M6)
   for (const u of targets) orderMove(u, world, w);
 });
 canvas.addEventListener('wheel', e => {
@@ -409,94 +449,65 @@ window.addEventListener('keydown', e => {
   if (e.key === '+' || e.key === '=') engine.setSpeed(2);
   if (e.key === '-') engine.setSpeed(0.5);
   if (e.key === 'Escape') { selected.clear(); placing = null; casting = null; }
+  if (e.key === 'F1') { e.preventDefault(); toggleHelp(); }
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 window.addEventListener('resize', () => renderer.resize(window.innerWidth, window.innerHeight));
+window.addEventListener('dow:volume', (e) => audio.setVolume(((e as CustomEvent).detail as number) / 100));
+window.addEventListener('dow:speedcycle', () => {
+  engine.setSpeed(engine.speed === 1 ? 2 : engine.speed === 2 ? 0.5 : 1);
+});
 
-// ---- construction placement ----
-
-function buildingDefOf(kind: string) {
-  return (data.entities.buildings as Record<string, Parameters<typeof makeBuilding>[1]>)[kind];
-}
-
-/** Ghost validity: bad = terrain/occupancy/unlock; poor = can't afford; ok = ready. */
-function placementState(kind: string, tx: number, ty: number): 'ok' | 'poor' | 'bad' {
-  const unlock = UNLOCK_REQUIRED[kind];
-  if (unlock && !research.unlocks[unlock]) return 'bad';
-  if (!canPlace(world, buildings, kind, tx, ty)) return 'bad';
-  const def = buildingDefOf(kind);
-  if (def && (resources.wood < def.wood || resources.stone < def.stone)) return 'poor';
-  return 'ok';
-}
-
-function ghostForMouse(): { kind: string; tx: number; ty: number; state: 'ok' | 'poor' | 'bad' } | null {
-  if (!placing) return null;
-  const w = renderer.camera.screenToWorld(lastMouse.x, lastMouse.y);
-  const { w: bw, h: bh } = buildingSize(placing);
-  const tx = Math.floor(w.x / TILE) - Math.floor(bw / 2);
-  const ty = Math.floor(w.y / TILE) - Math.floor(bh / 2);
-  return { kind: placing, tx, ty, state: placementState(placing, tx, ty) };
-}
-
-function confirmPlacement(wx: number, wy: number): void {
-  if (!placing) return;
-  const kind = placing;
-  const def = buildingDefOf(kind);
-  const markerDef = buildingDefOf('marker_post');
-  if (!def || !markerDef) { placing = null; return; }
-  const { w: bw, h: bh } = buildingSize(kind);
-  const tx = Math.floor(wx / TILE) - Math.floor(bw / 2);
-  const ty = Math.floor(wy / TILE) - Math.floor(bh / 2);
-  if (placementState(kind, tx, ty) === 'bad') {
-    flashHint('Cannot build there');
-    return; // stay in placement mode
+// ---- selection helpers ----
+function unitAtWorld(wx: number, wy: number): Unit | null {
+  let best: Unit | null = null, bd = 18 * 18;
+  for (const u of units) {
+    if (!u.alive) continue;
+    const d = (u.pos.x - wx) ** 2 + (u.pos.y - wy) ** 2;
+    if (d < bd) { bd = d; best = u; }
   }
-  buildings.push(makeSignpost(kind, def, markerDef, 'cromagnon', tx, ty));
-  placing = null;
-  flashHint(`Signpost placed — a Builder will construct the ${def.name}`);
+  return best;
+}
+function nodeAtWorld(wx: number, wy: number) {
+  const tx = Math.floor(wx / TILE), ty = Math.floor(wy / TILE);
+  return world.nodes.find(n => n.x === tx && n.y === ty && n.amount > 0) ?? null;
+}
+function selectedUnits(): Unit[] {
+  return units.filter(u => u.alive && selected.has(u.id));
+}
+function issueGatherOrder(kind: ResourceKind): void {
+  for (const u of selectedUnits()) {
+    if (u.state.job === 'gatherer') u.state.gatherKind = kind;
+  }
 }
 
-// ---- job assignment UI ----
+// ================= UI wiring =================
+
 const JOB_BUTTONS: { job: Job; label: string; hint: string }[] = [
-  { job: 'gatherer', label: '⛏ Gatherer', hint: 'Harvests wood/stone/food — pick a resource below, then click a node' },
-  { job: 'builder', label: '🔨 Builder', hint: 'Constructs signposted buildings (arrives M4)' },
-  { job: 'warrior', label: '⚔ Warrior', hint: 'Fights enemies (combat arrives M6)' },
-  { job: 'thinker', label: '📜 Thinker', hint: 'Researches at the Campfire (arrives M7)' },
-  { job: 'worshipper', label: '🙏 Worshipper', hint: 'Prays at religious buildings for mana (arrives M5)' },
-  { job: 'parent', label: '👶 Parent', hint: 'Breeds new tribesfolk at huts (arrives M3)' },
+  { job: 'gatherer', label: '⛏ Gatherer', hint: 'Harvests wood/stone/food/gold — pick a resource below, then click a node' },
+  { job: 'builder', label: '🔨 Builder', hint: 'Constructs signposted buildings' },
+  { job: 'warrior', label: '⚔ Warrior', hint: 'Fights enemies' },
+  { job: 'thinker', label: '📜 Thinker', hint: 'Researches at the Campfire' },
+  { job: 'worshipper', label: '🙏 Worshipper', hint: 'Prays at religious buildings for mana' },
+  { job: 'parent', label: '👶 Parent', hint: 'Breeds new tribesfolk at huts' },
 ];
 const GATHER_BUTTONS: { kind: ResourceKind; label: string }[] = [
   { kind: 'wood', label: '🪵 Wood' }, { kind: 'stone', label: '🪨 Stone' }, { kind: 'food', label: '🍖 Food' },
   { kind: 'gold', label: '🪙 Gold' }, { kind: 'silver', label: '🥈 Silver' }, { kind: 'bone', label: '🦴 Bone' },
+  { kind: 'egg', label: '🥚 Egg' },
 ];
 
 const jobsEl = document.getElementById('jobs') as HTMLDivElement;
 const gatherEl = document.getElementById('gather') as HTMLDivElement;
 const hintEl = document.getElementById('hint') as HTMLDivElement;
 const buildEl = document.getElementById('buildmenu') as HTMLSelectElement;
+const magicEl = document.getElementById('magicmenu') as HTMLSelectElement;
+const researchMenuEl = document.getElementById('researchmenu') as HTMLSelectElement;
 
-// Construction menu — one option per buildable kind (names from entities.json).
-for (const kind of buildMenuKinds()) {
-  const def = buildingDefOf(kind);
-  if (!def) continue;
-  const opt = document.createElement('option');
-  opt.value = kind;
-  opt.textContent = `${def.name} (${def.wood}w ${def.stone}s)`;
-  buildEl.appendChild(opt);
-}
 buildEl.addEventListener('change', () => {
   placing = buildEl.value || null;
   if (placing) flashHint(`Placing ${buildingDefOf(placing)?.name} — click terrain to drop a signpost (right-click/Esc cancels)`);
 });
-
-// ---- magic menu (M5) ----
-const magicEl = document.getElementById('magicmenu') as HTMLSelectElement;
-for (const r of availableRituals(PLAYER_RELIGION)) {
-  const opt = document.createElement('option');
-  opt.value = String(r.id);
-  opt.textContent = `${r.name} (${manaCost(r)} mana)`;
-  magicEl.appendChild(opt);
-}
 magicEl.addEventListener('change', () => {
   const r = rituals().find(x => x.id === Number(magicEl.value));
   if (!r) return;
@@ -504,41 +515,6 @@ magicEl.addEventListener('change', () => {
   placing = null;
   flashHint(`Casting ${r.name} — click a target (right-click/Esc cancels)`);
 });
-
-/** Spell reticle at the mouse: radius by target kind, validity per rules. */
-function spellGhost(): { x: number; y: number; radius: number; valid: boolean } | null {
-  if (!casting) return null;
-  const w = renderer.camera.screenToWorld(lastMouse.x, lastMouse.y);
-  const tk = targetKind(casting);
-  const radius = tk === 'area' ? 3 * TILE : tk === 'ground' ? TILE : 22;
-  return { x: w.x, y: w.y, radius, valid: validTarget(casting, castContext(), w) };
-}
-
-function tryCast(wx: number, wy: number): void {
-  if (!casting) return;
-  const r = casting;
-  const ctx = castContext();
-  const cost = manaCost(r);
-  const p = { x: wx, y: wy };
-  if (resources.mana < cost) { flashHint(`Not enough mana (${resources.mana | 0}/${cost})`); return; }
-  if (!validTarget(r, ctx, p)) { flashHint('Invalid target'); return; }
-  resources.mana -= cost;
-  const msg = castRitual(r, ctx, p);
-  flashHint(msg);
-  casting = null;
-  magicEl.value = '';
-}
-
-// Research track picker — sets the player's focus track (M7).
-const researchMenuEl = document.getElementById('researchmenu') as HTMLSelectElement;
-{
-  const tracks = data.research.tracks as unknown as Record<string, { name: string }>;
-  for (const [id, t] of Object.entries(tracks)) {
-    const opt = document.createElement('option');
-    opt.value = id; opt.textContent = t.name;
-    researchMenuEl.appendChild(opt);
-  }
-}
 researchMenuEl.addEventListener('change', () => {
   setFocusTrack(research, researchMenuEl.value || null);
   flashHint(researchMenuEl.value ? `Research focus: ${researchMenuEl.selectedOptions[0]?.textContent}` : 'Research: auto (next in branch)');
@@ -561,13 +537,104 @@ for (const { kind, label } of GATHER_BUTTONS) {
   b.onclick = () => { issueGatherOrder(kind); flashHint(`Gather ${kind}: gatherers head to the nearest ${kind} node`); };
   gatherEl.appendChild(b);
 }
+
 let hintTimer = 0;
 function flashHint(text: string): void {
   hintEl.textContent = text;
-  hintTimer = performance.now() + 5000;
+  hintTimer = performance.now() + 6000;
+}
+function toggleHelp(): void {
+  showScreen('help', { handlers });
 }
 
-// ---- sim step ----
+// ================= audio (M9 synth — wired now for events) =================
+import { GameAudio } from './audio/sfx';
+const audio = new GameAudio();
+
+// ================= screen flow =================
+
+let skirmishFaction: FactionId = 'cromagnon';
+let skirmishEnemy: FactionId = 'neanderthal';
+let skirmishSeed = 1;
+let pendingCampaign = '';
+let pendingMissionId = '';
+let endScreenShown = false;
+
+const handlers: ScreenHandlers = {
+  onNewGame: () => showScreen('campaign', { handlers, campaigns: campaignList() }),
+  onSkirmish: () => {
+    // faction/enemy pick via prompt-free cycle: use selects injected quickly
+    showScreen('campaign', { handlers, campaigns: [
+      { id: 'sk_cromagnon', title: 'Skirmish — Cro-Magnon', faction: 'cromagnon', difficulty: 'medium', count: 1 },
+      { id: 'sk_neanderthal', title: 'Skirmish — Neanderthal', faction: 'neanderthal', difficulty: 'medium', count: 1 },
+      { id: 'sk_saurian', title: 'Skirmish — Saurian', faction: 'saurian', difficulty: 'medium', count: 1 },
+    ] });
+  },
+  onContinue: () => {
+    // resume last sandbox scenario
+    startScenario(sandboxSpec(playerFaction, querySeed));
+  },
+  onCampaign: (id) => {
+    if (id.startsWith('sk_')) {
+      skirmishFaction = id.slice(3) as FactionId;
+      skirmishEnemy = skirmishFaction === 'cromagnon' ? 'neanderthal' : 'cromagnon';
+      pendingCampaign = 'skirmish';
+      showScreen('missions', { handlers, missions: [{
+        campaignId: 'skirmish', missionId: `vs_${skirmishEnemy}`, title: 'Skirmish', name: `vs ${skirmishEnemy} (seed ${skirmishSeed})`, done: false,
+      }] });
+      return;
+    }
+    pendingCampaign = id;
+    showScreen('missions', {
+      handlers,
+      missions: campaignMissions(id).map(m => ({
+        campaignId: id, missionId: m.id, title: m.name, name: '', done: !!progress[`${id}/${m.id}`],
+      })),
+    });
+  },
+  onMission: (campaignId, missionId) => {
+    const spec = campaignId === 'skirmish'
+      ? skirmishSpec(skirmishFaction, skirmishSeed, skirmishEnemy)
+      : scenarioForMission(campaignId, missionId);
+    if (!spec) return;
+    pendingCampaign = campaignId; pendingMissionId = missionId;
+    showScreen('briefing', {
+      handlers, missions: campaignMissions(campaignId === 'skirmish' ? pendingCampaign : campaignId).map(m => ({
+        campaignId, missionId: m.id, title: m.name, name: '', done: false,
+      })),
+      briefing: {
+        title: spec.title, name: spec.name, objective: spec.objective,
+        synopsis: spec.synopsis, playerFaction: spec.playerFaction,
+      },
+      objectiveLines: spec.objectives.map(o => o.label),
+    });
+    // stash spec on the button handler via closure
+    pendingSpec = spec;
+  },
+  onStartMission: () => { if (pendingSpec) startScenario(pendingSpec); },
+  onEndAction: (action) => {
+    if (action === 'gloat') { endScreenShown = false; showScreen('hud', { handlers }); return; }
+    if (action === 'retry' && pendingSpec) { startScenario(pendingSpec); return; }
+    if (action === 'next' && pendingCampaign && pendingMissionId) {
+      const ms = campaignMissions(pendingCampaign);
+      const i = ms.findIndex(m => m.id === pendingMissionId);
+      if (i >= 0 && i + 1 < ms.length) {
+        const spec = scenarioForMission(pendingCampaign, ms[i + 1].id);
+        if (spec) { pendingMissionId = ms[i + 1].id; pendingSpec = spec; startScenario(spec); return; }
+      }
+    }
+    showScreen('campaign', { handlers, campaigns: campaignList() });
+  },
+  onHelp: () => showScreen('help', { handlers }),
+  onOptions: () => showScreen('options', { handlers }),
+  onCredits: () => showScreen('credits', { handlers }),
+  onSave: () => { /* save lands in M9 */ },
+  onLoad: () => { /* load lands in M9 */ },
+};
+let pendingSpec: MissionSpec | null = null;
+
+// ================= sim step =================
+
 function step(dt: number): void {
   simTime += dt;
   const pan = PAN_SPEED * dt / renderer.camera.zoom;
@@ -577,8 +644,16 @@ function step(dt: number): void {
   if (keys.has('d') || keys.has('arrowright')) renderer.camera.x += pan;
   renderer.camera.clamp(world);
 
-  // Economy: each faction's tribe consumes food; its food buildings produce.
-  // Agriculture/beekeeping/husbandry research adds to matching buildings' yield.
+  // hint script: show next step when its turn-time arrives
+  if (hintScript && nextHintIdx < hintScript.steps.length) {
+    const step_ = hintScript.steps[nextHintIdx];
+    if (simTime >= step_.turn * HINT_TURN_SECONDS) {
+      flashHint(step_.text);
+      nextHintIdx++;
+    }
+  }
+
+  // Economy per tribe faction (wildlife excluded — no economy).
   const FOOD_BONUS: Record<string, string> = {
     wheat_field: 'wheatFoodBonus', yak_corral: 'yakFoodBonus', bee_hive: 'beehiveFoodBonus',
   };
@@ -590,13 +665,19 @@ function step(dt: number): void {
       if (b.faction === fac && b.complete && b.def.foodProduced) {
         const bonusKey = FOOD_BONUS[b.kind];
         const mult = bonusKey ? 1 + (researchByFaction[fac].bonuses[bonusKey] ?? 0) : 1;
-        res.food += b.def.foodProduced * 0.05 * mult * dt; // rate: original design
+        res.food += b.def.foodProduced * 0.05 * mult * dt;
       }
     }
   }
 
-  // Research: thinkers physically at a faction's campfire advance its tree.
-  // Node costs are paid in wood (research.ts).
+  // Tribe AI for every non-player faction with units on the map.
+  for (const fac of ['cromagnon', 'neanderthal', 'saurian'] as FactionId[]) {
+    if (fac === playerFaction) continue;
+    if (!units.some(u => u.alive && u.faction === fac)) continue;
+    aiTick(fac, world, units, buildings, factionRes[fac], researchByFaction[fac], aiBrains[fac], simTime);
+  }
+
+  // Research per faction.
   for (const fac of ['cromagnon', 'neanderthal', 'saurian'] as FactionId[]) {
     let thinkersAtFire = 0;
     for (const u of units) {
@@ -608,27 +689,26 @@ function step(dt: number): void {
     }
     const rs = researchByFaction[fac];
     const completed = researchTick(rs, data, dt, thinkersAtFire, factionRes[fac]);
-    if (completed && fac === 'cromagnon') flashHint(`Research complete: ${completed}`);
+    if (completed && fac === playerFaction) flashHint(`Research complete: ${completed}`);
   }
 
-  // Worshippers generate mana at religious buildings (capacity-capped).
   for (const u of units) worshipTick(u, buildings, factionRes[u.faction], dt);
-
-  // Magic zones: DoT damage + expiry.
   tickZones(zones, units, buildings, dt, simTime);
 
-  // Combat: acquisition, chase orders, hits. Deaths drop bone nodes (M6).
   const combat = updateCombat(units, buildings, dt, simTime,
     (fac, key) => researchByFaction[fac]?.bonuses[key] ?? 0);
   for (const dead of combat.deaths) {
     burstAt(dead.pos.x, dead.pos.y, '#a02828', 24);
-    // corpse → bone resource node (decay timing simplified — original design)
+    if (mission && dead.faction !== playerFaction && dead.faction !== 'wildlife') mission.stats.kills++;
+    if (mission && dead.faction === playerFaction) mission.stats.unitsLost++;
     world.addNode('bone', Math.floor(dead.pos.x / TILE), Math.floor(dead.pos.y / TILE),
       6 + Math.floor(castRng() * 8));
   }
-  for (const bd of combat.buildingDeaths) burstAt(buildingCenter(bd).x, buildingCenter(bd).y, '#8a6a4a', 40);
+  for (const bd of combat.buildingDeaths) {
+    burstAt(buildingCenter(bd).x, buildingCenter(bd).y, '#8a6a4a', 40);
+    if (mission && bd.faction === playerFaction) mission.stats.buildingsLost++;
+  }
 
-  // Dead/destroyed entities sweep.
   for (let i = buildings.length - 1; i >= 0; i--) {
     if (buildings[i].hp <= 0) buildings.splice(i, 1);
   }
@@ -636,7 +716,19 @@ function step(dt: number): void {
     if (!units[i].alive) units.splice(i, 1);
   }
 
-  // Particles.
+  // egg hatches
+  for (let i = pendingHatches.length - 1; i >= 0; i--) {
+    const h = pendingHatches[i];
+    h.timer -= dt;
+    if (h.timer <= 0) {
+      pendingHatches.splice(i, 1);
+      const d = spawnUnitAt(h.kind, h.faction, h.pos);
+      assignJob(d, 'warrior');
+      burstAt(h.pos.x, h.pos.y, '#c8a038', 30);
+      if (h.faction === playerFaction) flashHint(`A ${h.kind} has hatched!`);
+    }
+  }
+
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.life += dt;
@@ -644,57 +736,87 @@ function step(dt: number): void {
     p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 60 * dt;
   }
 
-  // Per-unit: jobs FSM picks targets, updateUnit applies movement + fog.
-  // JobContext carries the unit's own faction research (gather bonuses).
   for (const u of units) {
-    const ctx: JobContext = { units, research: researchByFaction[u.faction], onBirth: spawnChild };
+    const ctx: JobContext = {
+      units, research: researchByFaction[u.faction], onBirth: spawnChild, onEggDeliver,
+    };
     updateJobs(u, world, buildings, factionRes[u.faction], dt, null, ctx);
     const slow = zoneSpeedMult(zones, u.pos.x, u.pos.y, simTime);
     updateUnit(u, world, dt * slow, events, simTime);
   }
   world.endTick();
+
+  // mission objectives
+  if (mission && !endScreenShown) {
+    const result = missionTick(mission, {
+      world, units, buildings, factionRes, research: researchByFaction,
+    }, dt);
+    if (result) onMissionEnd(result);
+  }
 }
 
-// ---- HUD ----
+function onMissionEnd(result: 'won' | 'lost'): void {
+  endScreenShown = true;
+  if (!mission || !missionSpec) return;
+  const won = result === 'won';
+  if (won && !missionSpec.sandbox) {
+    progress[`${missionSpec.campaignId}/${missionSpec.id}`] = true;
+    saveProgress();
+  }
+  const stats: EndStats = {
+    won, missionName: `${missionSpec.title} — ${missionSpec.name}`,
+    timeSec: mission.elapsed,
+    kills: mission.stats.kills, unitsLost: mission.stats.unitsLost,
+    eggsDelivered: mission.stats.eggsDelivered, casts: mission.stats.casts,
+    hasNext: false, canGloat: won,
+  };
+  if (won && !missionSpec.sandbox && pendingCampaign && pendingMissionId) {
+    const ms = campaignMissions(pendingCampaign);
+    stats.hasNext = ms.findIndex(m => m.id === pendingMissionId) >= 0 &&
+      ms.findIndex(m => m.id === pendingMissionId) + 1 < ms.length;
+  }
+  audio.fanfare(won);
+  showScreen(won ? 'victory' : 'defeat', { handlers, end: stats });
+}
+
+// ================= HUD =================
+
 let hudTick = 0;
 function hud(): void {
   if (++hudTick % 15 !== 0) return;
   const sel = selectedUnits();
   const rp = researchProgress(research, data);
   const manaCap = manaCapacity(buildings);
+  const res = factionRes[playerFaction];
   hudEl.textContent =
-    `seed ${seed} · food ${resources.food | 0} · wood ${resources.wood | 0} · stone ${resources.stone | 0} · bone ${resources.bone | 0} · gold ${resources.gold | 0} · silver ${resources.silver | 0}\n` +
-    `☁ mana ${resources.mana | 0}/${manaCap} · units ${units.filter(u => u.alive).length} · selected ${sel.length} · ${engine.speed}x · ${engine.paused ? 'PAUSED' : 'running'}` +
-    (rp ? `\nresearch: ${rp.name} ${Math.round(rp.frac * 100)}%` : '') +
-    (rp && currentNodeCost(research, data) > 0 ? ` (cost ${currentNodeCost(research, data)} wood)` : '');
+    `${missionSpec ? `${missionSpec.name} · ` : ''}food ${res.food | 0} · wood ${res.wood | 0} · stone ${res.stone | 0} · bone ${res.bone | 0} · gold ${res.gold | 0} · silver ${res.silver | 0}\n` +
+    `☁ mana ${res.mana | 0}/${manaCap} · units ${units.filter(u => u.alive && u.faction !== 'wildlife').length} · selected ${sel.length} · ${engine.speed}x · ${engine.paused ? 'PAUSED' : 'running'}` +
+    (rp ? `\nresearch: ${rp.name} ${Math.round(rp.frac * 100)}%` + (currentNodeCost(research, data) > 0 ? ` (${currentNodeCost(research, data)} wood)` : '') : '');
 
-  // unit card: first selected unit's stats (original design until M9 panels)
+  // objective checklist
+  if (mission && missionSpec && !missionSpec.sandbox) {
+    const lines = missionSpec.objectives.map((o, i) =>
+      `${mission!.done[i] ? '☑' : '☐'} ${o.label}`).join('\n');
+    hudEl.textContent += `\n--- objective ---\n${lines}`;
+  } else if (missionSpec?.sandbox) {
+    hudEl.textContent += '\n--- skirmish: wipe the enemy ---';
+  }
+
   const u = sel[0];
   if (u) {
-    const s = u.stats, st: UnitState = u.state;
+    const s = u.stats, st = u.state;
     unitCardEl.innerHTML =
       `<b>${u.kind.replace(/_/g, ' ')}</b> — job: <b>${st.job}</b> (${st.phase})<br>` +
-      `STR ${s.str} · SPD ${s.spd} · INT ${s.smarts} · SPI ${s.spirit} · ARM ${s.armor}` +
+      `STR ${s.str} · SPD ${s.spd} · INT ${s.smarts} · SPI ${s.spirit} · ARM ${s.armor} · HP ${u.hp | 0}/${u.maxHp}` +
       (st.carryAmount ? `<br>carrying ${st.carryAmount} ${st.carryKind}` : '');
     unitCardEl.style.display = 'block';
   } else {
     unitCardEl.style.display = 'none';
   }
 
-  // Victory check (sandbox interim until M8 mission objectives):
-  // all of one faction dead → banner. Gloat-style: sim keeps running.
-  const playerAlive = units.some(u => u.alive && u.faction === 'cromagnon');
-  const enemyAlive = units.some(u => u.alive && u.faction !== 'cromagnon');
-  const bannerEl = document.getElementById('banner');
-  if (bannerEl) {
-    if (!playerAlive) bannerEl.textContent = 'You have lost!';
-    else if (!enemyAlive) bannerEl.textContent = 'You have won! (Gloat — keep playing)';
-    else bannerEl.textContent = '';
-  }
-
   if (hintTimer && performance.now() > hintTimer) {
     hintTimer = 0;
-    hintEl.textContent = 'LMB select/box · RMB move · click a resource node to gather · Space pause · +/- speed';
+    hintEl.textContent = 'LMB select/box · RMB move/gather · Space pause · +/- speed · F1 help';
   }
 }
 
@@ -705,7 +827,22 @@ const engine = new Engine(step, alpha => {
   hud();
 });
 
-(window as any).__dow = { world, units, buildings, resources, selected, engine, renderer, seed, data };
+(window as any).__dow = {
+  get world() { return world; }, get units() { return units; }, get buildings() { return buildings; },
+  get resources() { return resources; }, selected, engine, renderer,
+  get mission() { return mission; }, get missionSpec() { return missionSpec; },
+  get playerFaction() { return playerFaction; }, get simTime() { return simTime; },
+  data, startScenario, scenarioForMission, skirmishSpec, sandboxSpec, campaignList,
+};
+
+// ================= boot =================
+// Default: title screen; ?seed=N&sandbox=1 jumps straight into sandbox (dev).
+const params = new URLSearchParams(location.search);
+if (params.get('sandbox') === '1' || params.get('dev') === '1') {
+  startScenario(sandboxSpec('cromagnon', querySeed));
+} else {
+  showScreen('title', { handlers });
+}
 
 function frame(now: number): void { engine.frame(now); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);

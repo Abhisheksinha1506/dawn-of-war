@@ -229,7 +229,7 @@ export function castRitual(r: Ritual, ctx: CastContext, p: Vec2): string {
     // ---- ALL ----
     case 'Create Shaman': {
       const u = unitAt(ctx, p, ctx.playerFaction)!;
-      const f = loadData().factions.factions[u.faction];
+      const f = (loadData().factions.factions as Record<string, { shamanUnit: string; name: string }>)[u.faction];
       u.kind = f.shamanUnit;
       return `${f.name} shaman created`;
     }

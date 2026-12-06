@@ -23,6 +23,8 @@ export interface UnitState {
   attackTargetId: number | null;
   /** breeding partner (Parent job) */
   partnerId: number | null;
+  /** mission objective tag ('rescued', 'target') — M8 */
+  tag?: string;
 }
 
 export function makeUnitState(): UnitState {

@@ -65,10 +65,16 @@ function isWarriorJob(job: string): boolean {
   return job === 'warrior' || job === 'guard' || job === 'sentry';
 }
 
+function isHostile(a: FactionId, b: FactionId): boolean {
+  // Wildlife hazards fight every tribe but ignore each other.
+  if (a === 'wildlife' || b === 'wildlife') return a !== b;
+  return a !== b;
+}
+
 function nearestEnemy(u: Unit, units: Unit[], maxDist: number): Unit | null {
   let best: Unit | null = null, bd = maxDist * maxDist;
   for (const e of units) {
-    if (!e.alive || e.faction === u.faction) continue;
+    if (!e.alive || !isHostile(u.faction, e.faction)) continue;
     const d = (e.pos.x - u.pos.x) ** 2 + (e.pos.y - u.pos.y) ** 2;
     if (d < bd) { bd = d; best = e; }
   }
@@ -76,6 +82,7 @@ function nearestEnemy(u: Unit, units: Unit[], maxDist: number): Unit | null {
 }
 
 function nearestEnemyBuilding(u: Unit, buildings: Building[], maxDist: number): Building | null {
+  if (u.faction === 'wildlife') return null; // hazards don't siege structures
   let best: Building | null = null, bd = maxDist * maxDist;
   for (const b of buildings) {
     if (b.faction === u.faction || !b.complete || b.hp <= 0) continue;

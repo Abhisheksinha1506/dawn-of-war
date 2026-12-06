@@ -126,7 +126,7 @@ function drawNodeIcon(g: CanvasRenderingContext2D, kind: string, x: number, y: n
     g.fillStyle = '#999'; g.fillRect(-4 * s, -6 * s, 4 * s, 3 * s);
   } else {
     // food/bone/gold/silver: small colored diamond
-    const colors: Record<string, string> = { food: '#d8b84a', bone: '#e8e0cc', gold: '#f0c040', silver: '#c8ccd4' };
+    const colors: Record<string, string> = { food: '#d8b84a', bone: '#e8e0cc', gold: '#f0c040', silver: '#c8ccd4', egg: '#efe6d0' };
     g.fillStyle = colors[kind] ?? '#888';
     g.beginPath(); g.moveTo(0, -6 * s); g.lineTo(5 * s, 0); g.lineTo(0, 6 * s); g.lineTo(-5 * s, 0); g.closePath(); g.fill();
   }
@@ -167,6 +167,7 @@ const FACTION_COLORS: Record<string, { skin: string; cloth: string }> = {
   cromagnon: { skin: '#d9b48f', cloth: '#7a5c3e' },
   neanderthal: { skin: '#8a7a66', cloth: '#5c4a38' },
   saurian: { skin: '#6a7a4a', cloth: '#3e4a2e' },
+  wildlife: { skin: '#5a6a8a', cloth: '#3a4a5a' },
 };
 
 /** Job indicator colors — original design (original UI icons absent). */

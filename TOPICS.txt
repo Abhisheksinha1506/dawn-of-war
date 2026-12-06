@@ -1,0 +1,11 @@
+rts
+strategy
+game
+fan-remake
+browser-game
+retro-game
+preservation
+documentation
+javascript
+html5-canvas
+warhammer-40k-adjacent

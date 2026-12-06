@@ -119,3 +119,46 @@ Combat formulas, research costs, ritual unlock rules, map formats, and AI
 behavior were never recoverable — the engine was absent. The prototype
 therefore implements *approximations* guided by the surviving data, and
 every approximation is flagged in `TODO.md`'s Open Design Decisions.
+
+## Overview
+
+This repository is a fan-made preservation and recreation project for
+*Dawn of War* (1999), the real-time strategy game developed by Illusion
+Machines and published by SouthPeak Interactive. It combines a sourced
+documentation wiki — reconstructed from the surviving INI configs,
+licenses, readmes, and scenario help scripts in a partial game archive —
+with an original-code tribute prototype that approximates the original's
+factions, economy, construction, magic, and campaign structure.
+
+## Features
+
+- A self-contained documentation wiki covering factions, units,
+  buildings, the magic/ritual system, economy, campaigns, sound events,
+  and file formats, with every claim marked `[stated]`, `[inferred]`, or
+  `[unknown]` against its source.
+- An original-code tribute prototype (planned/implemented under
+  `game/`) with zero third-party runtime dependencies.
+- Explicit version-difference documentation between the retail, demo,
+  and debug builds found in the archive.
+- A prioritized roadmap in `TODO.md` and an honest list of known
+  unknowns where the original engine's behavior could not be recovered.
+
+## Getting Started / Run
+
+The wiki is plain HTML/CSS/JS and runs over `file://` with no server —
+open `wiki/index.html` in any modern browser. The prototype lives under
+`game/`; see its README for install and run instructions.
+
+## Disclaimer / No Affiliation
+
+This is a non-commercial fan project. It is not affiliated with,
+endorsed by, or connected to SouthPeak Interactive, Virgin Interactive,
+Illusion Machines, or any successor rights holder. *Dawn of War* is a
+copyrighted commercial game; this repository distributes no game
+assets, executables, or copyrighted text — only original documentation
+and original-code tribute work.
+
+## License
+
+Original documentation and prototype code in this repository are
+released under the MIT License. See `LICENSE`.

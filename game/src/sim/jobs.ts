@@ -159,11 +159,18 @@ export function updateJobs(
   // ---- Gatherer FSM ----
   switch (s.phase) {
     case 'idle': {
-      const kind = gatherOrder ?? s.gatherKind;
-      if (!kind) return;
-      const node = nearestNode(u, world, kind);
-      if (!node) { s.gatherKind = null; return; } // nothing left to gather
-      s.gatherKind = kind;
+      // Preferred kind first, then fall back across gatherable kinds so a
+      // gatherer never permanently idles just because its last node type
+      // ran out (nodes deplete/regrow; AI re-tasks only job==='none' units).
+      const pref = gatherOrder ?? s.gatherKind;
+      const fallbacks: ResourceKind[] = ['wood', 'stone', 'food', 'bone', 'gold', 'silver', 'egg'];
+      const kinds = pref ? [pref, ...fallbacks.filter(k => k !== pref)] : fallbacks;
+      let node = null;
+      for (const k of kinds) {
+        node = nearestNode(u, world, k);
+        if (node) { s.gatherKind = k; break; }
+      }
+      if (!node) return; // nothing gatherable anywhere on the map
       s.gatherNodeId = node.id;
       s.phase = 'toNode';
       break;

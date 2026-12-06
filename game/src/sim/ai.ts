@@ -14,7 +14,9 @@ import { loadData } from '../core/data';
 import type { FactionId, Job, Resources, Vec2 } from '../core/types';
 
 const THINK_INTERVAL = 4;    // seconds between AI decisions — original design
-const RAID_INTERVAL = 100;   // seconds between warband raids — original design
+const RAID_INTERVAL = 150;   // seconds between warband raids — original design
+const RAID_FIRST_MIN = 120;  // first raid no earlier than this — build-up grace
+const RAID_FIRST_RAND = 60;  // + up to this much jitter
 const WARBAND_SIZE = 4;
 
 export interface AiBrain {
@@ -25,7 +27,7 @@ export interface AiBrain {
 }
 
 export function makeAiBrain(): AiBrain {
-  return { nextThink: 0, nextRaid: 30 + Math.random() * 40, trackIdx: 0 };
+  return { nextThink: 0, nextRaid: RAID_FIRST_MIN + Math.random() * RAID_FIRST_RAND, trackIdx: 0 };
 }
 
 export function makeAiBrains(): Record<FactionId, AiBrain> {

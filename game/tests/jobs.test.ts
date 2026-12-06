@@ -41,15 +41,19 @@ describe('Gatherer job', () => {
     expect(u.state.carryAmount).toBeLessThan(CARRY_CAPACITY);
   });
 
-  it('idle gatherer does nothing without a gather order', () => {
+  it('idle gatherer auto-acquires the nearest gatherable node (wood default)', () => {
     const w = new World(64, 64, 7);
     const c = centerOf(w);
     const u = makeUnit('scout', 'cromagnon', c, 95, 4);
     assignJob(u, 'gatherer');
     const res = { ...ZERO_RESOURCES };
-    for (let i = 0; i < 100; i++) updateJobs(u, w, [], res, 1 / 20);
-    expect(res.wood).toBe(0);
-    expect(u.target).toBeNull();
+    for (let i = 0; i < 100 && !u.target; i++) {
+      updateJobs(u, w, [], res, 1 / 20);
+      updateUnit(u, w, 1 / 20);
+    }
+    // auto-acquire: it should head for a node even with no explicit order
+    expect(u.target).not.toBeNull();
+    expect(['wood', 'stone', 'food', 'bone', 'gold', 'silver', 'egg']).toContain(u.state.gatherKind);
   });
 
   it('reassigning a job resets gather state', () => {

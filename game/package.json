@@ -1,0 +1,19 @@
+{
+  "name": "dawn-of-war-tribute",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Fan tribute to Dawn of War (1999) — original code, data-driven from wiki specs. Not affiliated with rights holders.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10",
+    "vitest": "^2.1.4"
+  }
+}

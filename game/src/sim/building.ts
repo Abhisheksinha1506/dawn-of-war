@@ -19,6 +19,11 @@ export interface Building {
   hp: number;
   maxHp: number;
   complete: boolean;
+  /** Signpost state: marker_post awaiting a Builder (M4). */
+  pendingKind: string | null;
+  pendingDef: BuildingDef | null;
+  claimedBy: number | null;   // builder unit id working this site
+  buildTimer: number;         // seconds remaining (0 = done/idle)
 }
 
 export function buildingSize(kind: string): { w: number; h: number } {
@@ -35,7 +40,23 @@ export function makeBuilding(kind: string, def: BuildingDef, faction: FactionId,
   return {
     id: nextBuildingId++, kind, def, faction, w, h, tx, ty,
     hp: maxHp, maxHp, complete: true,
+    pendingKind: null, pendingDef: null, claimedBy: null, buildTimer: 0,
   };
+}
+
+/** Create a signpost (marker_post) for a pending construction.
+ *  `def` = target building def (stored as pendingDef); `markerDef` = the
+ *  marker_post entity's own def used for the signpost's stats. */
+export function makeSignpost(kind: string, def: BuildingDef, markerDef: BuildingDef, faction: FactionId, tx: number, ty: number): Building {
+  const marker = makeBuilding('marker_post', markerDef, faction, tx, ty);
+  marker.pendingKind = kind;
+  marker.pendingDef = def;
+  return marker;
+}
+
+/** Build duration in seconds — original design (sources give no build times). */
+export function constructionTime(def: BuildingDef): number {
+  return 5 + (def.wood + def.stone) * 0.4;
 }
 
 /** Center of building in px. */

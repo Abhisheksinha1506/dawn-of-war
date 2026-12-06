@@ -5,7 +5,7 @@
 import { TILE, type World } from '../sim/world';
 import type { Unit } from '../sim/unit';
 import type { Building } from '../sim/building';
-import { buildingCenter } from '../sim/building';
+import { buildingCenter, buildingSize } from '../sim/building';
 import { FOG_HIDDEN, FOG_EXPLORED, FOG_VISIBLE, type Job, type Terrain } from '../core/types';
 
 export class Camera {
@@ -180,6 +180,16 @@ function drawBuilding(g: CanvasRenderingContext2D, b: Building, cam: Camera): vo
   const c = buildingCenter(b);
   const p = cam.worldToScreen(c.x, c.y);
   const s = cam.zoom;
+  // signpost awaiting construction (M4): pole + flag in target-building color
+  if (b.pendingKind) {
+    g.strokeStyle = '#c8b080'; g.lineWidth = 2 * s;
+    g.beginPath(); g.moveTo(p.x, p.y + 8 * s); g.lineTo(p.x, p.y - 10 * s); g.stroke();
+    g.fillStyle = '#e0c060';
+    g.beginPath();
+    g.moveTo(p.x, p.y - 10 * s); g.lineTo(p.x + 10 * s, p.y - 7 * s); g.lineTo(p.x, p.y - 4 * s);
+    g.closePath(); g.fill();
+    return;
+  }
   const wPx = b.w * TILE * s, hPx = b.h * TILE * s;
   // footprint
   g.fillStyle = 'rgba(0,0,0,0.25)';
@@ -231,7 +241,10 @@ export class Renderer {
     this.camera.viewW = w; this.camera.viewH = h;
   }
 
-  render(world: World, units: Unit[], buildings: Building[], selected: ReadonlySet<number>, alpha: number, timeMs: number): void {
+  render(world: World, units: Unit[], buildings: Building[], selected: ReadonlySet<number>, alpha: number, timeMs: number,
+    /** Placement ghost: footprint tiles tinted by validity (M4). */
+    ghost?: { kind: string; tx: number; ty: number; state: 'ok' | 'poor' | 'bad' } | null,
+  ): void {
     const { ctx, camera } = this;
     const w = this.canvas.width, h = this.canvas.height;
     ctx.fillStyle = '#0b0e12';
@@ -280,6 +293,21 @@ export class Renderer {
       const fogHere = world.fog[world.idx(Math.floor(u.pos.x / TILE), Math.floor(u.pos.y / TILE))];
       if (fogHere === FOG_HIDDEN) continue;
       drawUnit(ctx, u, cam, FACTION_COLORS[u.faction] ?? FACTION_COLORS.cromagnon, selected.has(u.id));
+    }
+
+    // placement ghost (M4): footprint tiles tinted green/yellow/red
+    if (ghost) {
+      const { w, h } = buildingSize(ghost.kind);
+      const col = ghost.state === 'ok' ? '46,204,113' : ghost.state === 'poor' ? '241,196,15' : '231,76,60';
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          ctx.fillStyle = `rgba(${col},0.30)`;
+          ctx.fillRect((ghost.tx + x) * TILE, (ghost.ty + y) * TILE, TILE, TILE);
+          ctx.strokeStyle = `rgba(${col},0.9)`;
+          ctx.lineWidth = 1;
+          ctx.strokeRect((ghost.tx + x) * TILE + 0.5, (ghost.ty + y) * TILE + 0.5, TILE - 1, TILE - 1);
+        }
+      }
     }
 
     ctx.restore();

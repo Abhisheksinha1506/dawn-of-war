@@ -7,7 +7,7 @@ import type { FactionId, Job, ResourceKind, Stats, Vec2 } from '../core/types';
 
 let nextUnitId = 1;
 
-export type GatherPhase = 'idle' | 'toNode' | 'working' | 'toDropoff' | 'depositing' | 'gestating';
+export type GatherPhase = 'idle' | 'toNode' | 'working' | 'toDropoff' | 'depositing' | 'gestating' | 'constructing';
 
 /** Per-unit job/behavior state (jobs.ts drives the FSM). */
 export interface UnitState {

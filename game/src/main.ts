@@ -5,7 +5,7 @@
 import { World, TILE, seedFromQuery, centerOf } from './sim/world';
 import { loadData } from './core/data';
 import { makeUnit, updateUnit, orderMove, type Unit, type UnitState } from './sim/unit';
-import { makeBuilding, canPlace, buildingCenter, type Building } from './sim/building';
+import { makeBuilding, makeSignpost, canPlace, buildingCenter, buildingSize, type Building } from './sim/building';
 import { assignJob, updateJobs, unitSex, FOOD_PER_UNIT_PER_SEC, type JobContext } from './sim/jobs';
 import { makeResearch, researchTick, researchProgress, type ResearchState } from './sim/research';
 import { mulberry32 } from './core/rng';
@@ -37,6 +37,29 @@ const units: Unit[] = [];
 const selected = new Set<number>();
 const research: ResearchState = makeResearch();
 const birthRng = mulberry32(seed ^ 0xb17b);
+
+// ---- construction (M4) ----
+// Player faction's buildable set: culture buildings from factions.json +
+// shared structures. Altars/temples excluded — ritual-created per wiki/04
+// [inferred]; marker_post is the internal signpost, ruins is salvage-only.
+const SHARED_BUILDINGS = [
+  'campfire', 'yak_corral', 'bee_hive', 'wheat_field',
+  'water_cistern', 'poison_cistern', 'medicine_cistern', 'tar_cistern',
+  'earth_totem', 'death_totem', 'sky_totem',
+  'rock_shrine', 'rock_idol', 'road', 'trench', 'wood_field',
+];
+/** Buildings gated behind research unlocks (research.json effects). */
+const UNLOCK_REQUIRED: Record<string, string> = { road: 'unlockBuilding:road' };
+
+function buildMenuKinds(): string[] {
+  const f = data.factions.factions.cromagnon;
+  return [f.hut, f.carver, f.armory, ...SHARED_BUILDINGS];
+}
+
+/** kind currently in placement mode (null = none). */
+let placing: string | null = null;
+/** last mouse position in screen px (for ghost preview). */
+let lastMouse = { x: 0, y: 0 };
 
 function entityStats(kind: string) {
   const def = (data.entities.units as Record<string, { str: number; spd: number; smarts: number; spirit: number; armor: number }>)[kind];
@@ -195,7 +218,9 @@ window.addEventListener('mouseup', e => {
   const minY = Math.min(w0.y, w1.y), maxY = Math.max(w0.y, w1.y);
   const isClick = Math.hypot(p.x - dragStart.x, p.y - dragStart.y) < 6;
 
-  if (isClick) {
+  if (isClick && placing) {
+    confirmPlacement(w0.x, w0.y);
+  } else if (isClick) {
     handleClick(w0, e.shiftKey);
   } else {
     // box select — player faction only
@@ -211,6 +236,7 @@ window.addEventListener('mouseup', e => {
   // keep dragRect until next frame clears it visually
 });
 window.addEventListener('mousemove', e => {
+  lastMouse = canvasPos(e);
   if (panning) {
     const dx = e.clientX - lastMX, dy = e.clientY - lastMY;
     lastMX = e.clientX; lastMY = e.clientY;
@@ -251,6 +277,7 @@ function handleClick(w: { x: number; y: number }, additive: boolean): void {
 }
 
 canvas.addEventListener('click', e => {
+  if (e.button === 2 && placing) { placing = null; flashHint('Placement cancelled'); return; }
   if (e.button !== 2) return;
   const p = canvasPos(e);
   const w = toWorld(p);
@@ -269,10 +296,53 @@ window.addEventListener('keydown', e => {
   if (e.key === ' ') { engine.togglePause(); e.preventDefault(); }
   if (e.key === '+' || e.key === '=') engine.setSpeed(2);
   if (e.key === '-') engine.setSpeed(0.5);
-  if (e.key === 'Escape') selected.clear();
+  if (e.key === 'Escape') { selected.clear(); placing = null; }
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 window.addEventListener('resize', () => renderer.resize(window.innerWidth, window.innerHeight));
+
+// ---- construction placement ----
+
+function buildingDefOf(kind: string) {
+  return (data.entities.buildings as Record<string, Parameters<typeof makeBuilding>[1]>)[kind];
+}
+
+/** Ghost validity: bad = terrain/occupancy/unlock; poor = can't afford; ok = ready. */
+function placementState(kind: string, tx: number, ty: number): 'ok' | 'poor' | 'bad' {
+  const unlock = UNLOCK_REQUIRED[kind];
+  if (unlock && !research.unlocks[unlock]) return 'bad';
+  if (!canPlace(world, buildings, kind, tx, ty)) return 'bad';
+  const def = buildingDefOf(kind);
+  if (def && (resources.wood < def.wood || resources.stone < def.stone)) return 'poor';
+  return 'ok';
+}
+
+function ghostForMouse(): { kind: string; tx: number; ty: number; state: 'ok' | 'poor' | 'bad' } | null {
+  if (!placing) return null;
+  const w = renderer.camera.screenToWorld(lastMouse.x, lastMouse.y);
+  const { w: bw, h: bh } = buildingSize(placing);
+  const tx = Math.floor(w.x / TILE) - Math.floor(bw / 2);
+  const ty = Math.floor(w.y / TILE) - Math.floor(bh / 2);
+  return { kind: placing, tx, ty, state: placementState(placing, tx, ty) };
+}
+
+function confirmPlacement(wx: number, wy: number): void {
+  if (!placing) return;
+  const kind = placing;
+  const def = buildingDefOf(kind);
+  const markerDef = buildingDefOf('marker_post');
+  if (!def || !markerDef) { placing = null; return; }
+  const { w: bw, h: bh } = buildingSize(kind);
+  const tx = Math.floor(wx / TILE) - Math.floor(bw / 2);
+  const ty = Math.floor(wy / TILE) - Math.floor(bh / 2);
+  if (placementState(kind, tx, ty) === 'bad') {
+    flashHint('Cannot build there');
+    return; // stay in placement mode
+  }
+  buildings.push(makeSignpost(kind, def, markerDef, 'cromagnon', tx, ty));
+  placing = null;
+  flashHint(`Signpost placed — a Builder will construct the ${def.name}`);
+}
 
 // ---- job assignment UI ----
 const JOB_BUTTONS: { job: Job; label: string; hint: string }[] = [
@@ -290,6 +360,21 @@ const GATHER_BUTTONS: { kind: ResourceKind; label: string }[] = [
 const jobsEl = document.getElementById('jobs') as HTMLDivElement;
 const gatherEl = document.getElementById('gather') as HTMLDivElement;
 const hintEl = document.getElementById('hint') as HTMLDivElement;
+const buildEl = document.getElementById('buildmenu') as HTMLSelectElement;
+
+// Construction menu — one option per buildable kind (names from entities.json).
+for (const kind of buildMenuKinds()) {
+  const def = buildingDefOf(kind);
+  if (!def) continue;
+  const opt = document.createElement('option');
+  opt.value = kind;
+  opt.textContent = `${def.name} (${def.wood}w ${def.stone}s)`;
+  buildEl.appendChild(opt);
+}
+buildEl.addEventListener('change', () => {
+  placing = buildEl.value || null;
+  if (placing) flashHint(`Placing ${buildingDefOf(placing)?.name} — click terrain to drop a signpost (right-click/Esc cancels)`);
+});
 
 for (const { job, label, hint } of JOB_BUTTONS) {
   const b = document.createElement('button');
@@ -384,7 +469,7 @@ function hud(): void {
 }
 
 const engine = new Engine(step, alpha => {
-  renderer.render(world, units, buildings, selected, alpha, performance.now());
+  renderer.render(world, units, buildings, selected, alpha, performance.now(), ghostForMouse());
   hud();
 });
 

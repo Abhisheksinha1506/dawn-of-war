@@ -66,18 +66,24 @@ notes per section. Effort: S/M/L. Wiki links specify behavior.
   *(presence-based progress at campfire; node costs unused — currency
   unknown; full research UI is M7)*
 
-## Milestone 4 — Construction (BUILD_PLAN M4)
+## Milestone 4 — Construction (BUILD_PLAN M4) ✅ DONE
 
-- [ ] Signpost placement: hex footprint preview, green/yellow/orange
+- [x] Signpost placement: hex footprint preview, green/yellow/orange
   validity, water-only for rafts. Effort M. → `wiki/04`, `wiki/08`
-- [ ] Builder auto-construction queue; real wood/stone costs from
-  entities.json. Effort M.
-- [ ] Buildings: hut ×3 cultures, carving hut ×3, armory ×3, campfire,
-  yak corral, wheat field, bee hive, totem/altar/temple ×3 gods,
-  cisterns ×4, rock shrine/idol, road, trench, wall, tower, wood field,
-  marker post, ruins-salvage. Effort L. → `wiki/04`
-- [ ] Terrain constraints (wheat=grass/dirt, corral=most, hive=small). 
-  Effort S. → `wiki/08`
+  *(green=ok, yellow=can't-afford, red=invalid; rafts are vehicles → M8+)*
+- [x] Builder auto-construction queue; real wood/stone costs from
+  entities.json. Effort M. *(costs deducted at build start; builder
+  waits if unaffordable; build time = 5 + 0.4×cost — original design)*
+- [x] Buildings: hut ×3 cultures, carving hut ×3, armory ×3, campfire,
+  yak corral, wheat field, bee hive, totem ×3 gods, cisterns ×4,
+  rock shrine/idol, road (research-gated), trench, wood field.
+  Effort L. → `wiki/04`
+  *(altars/temples excluded — ritual-created per wiki/04 [inferred];
+  marker_post = internal signpost; ruins = salvage only; no wall/tower
+  in source data)*
+- [x] Terrain constraints (wheat=grass/dirt, corral=most, hive=small).
+  Effort S. → `wiki/08` *(in canPlace; raft/water rule applies when
+  vehicles land)*
 
 ## Milestone 5 — Magic (BUILD_PLAN M5)
 

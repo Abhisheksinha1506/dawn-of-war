@@ -8,7 +8,7 @@ import { TILE, type World } from './world';
 import { makeUnitState, type Unit, type UnitState } from './unit';
 import type { Building } from './building';
 import type { Job, ResourceKind, Resources, Vec2 } from '../core/types';
-import { buildingCenter } from './building';
+import { buildingCenter, buildingSize, constructionTime } from './building';
 import type { ResearchState } from './research';
 
 export { makeUnitState };
@@ -129,6 +129,11 @@ export function updateJobs(
     }
     // No site: idle in place (documented behavior: parents wait outside hut
     // when food is zero — analogous "wait" state here).
+  }
+
+  if (s.job === 'builder') {
+    updateBuilder(u, buildings, resources, dt);
+    return;
   }
 
   if (s.job === 'parent') {
@@ -259,5 +264,73 @@ function updateParent(
     resources.food -= BREED_FOOD_COST;
     s.phase = 'gestating';
     s.workTimer = GESTATION_TIME;
+  }
+}
+
+// ---- Builder job: claim signposts → deduct costs → timed construction ----
+// Tutorial flow (wiki/08): Construction tab → placement → signpost →
+// Builder constructs. Costs are deducted when construction starts;
+// a builder waits at the site if resources are insufficient.
+
+const BUILD_SITE_PX = 48;
+
+function updateBuilder(
+  u: Unit, buildings: Building[], resources: Resources, dt: number,
+): void {
+  const s = u.state;
+
+  const site = buildings.find(b => b.id === s.targetBuildingId &&
+      b.kind === 'marker_post' && b.pendingKind && (b.claimedBy === u.id || b.claimedBy == null))
+    ?? buildings.filter(b => b.kind === 'marker_post' && b.pendingKind &&
+        b.faction === u.faction && (b.claimedBy === u.id || b.claimedBy == null))
+        .sort((a, b) => {
+          const ca = buildingCenter(a), cb = buildingCenter(b);
+          return (ca.x - u.pos.x) ** 2 + (ca.y - u.pos.y) ** 2
+               - (cb.x - u.pos.x) ** 2 - (cb.y - u.pos.y) ** 2;
+        })[0];
+  if (!site) { s.phase = 'idle'; s.targetBuildingId = null; return; }
+
+  const c = buildingCenter(site);
+  const dist = Math.hypot(u.pos.x - c.x, u.pos.y - c.y);
+
+  if (s.phase !== 'constructing') {
+    if (dist > BUILD_SITE_PX) {
+      // claim + walk over
+      if (site.claimedBy == null) site.claimedBy = u.id;
+      s.targetBuildingId = site.id;
+      moveToward(u, c.x, c.y);
+      return;
+    }
+    // arrived: start construction if affordable
+    const def = site.pendingDef;
+    if (!def) { site.pendingKind = null; return; }
+    if (resources.wood < def.wood || resources.stone < def.stone) {
+      s.phase = 'idle'; // wait for resources — signpost stays
+      return;
+    }
+    resources.wood -= def.wood;
+    resources.stone -= def.stone;
+    site.buildTimer = constructionTime(def);
+    s.phase = 'constructing';
+    u.target = null;
+    return;
+  }
+
+  // constructing: tick the build timer
+  site.buildTimer -= dt;
+  if (site.buildTimer <= 0 && site.pendingKind && site.pendingDef) {
+    // convert signpost → finished building
+    const { w, h } = buildingSize(site.pendingKind);
+    site.kind = site.pendingKind;
+    site.def = site.pendingDef;
+    site.w = w; site.h = h;
+    site.pendingKind = null; site.pendingDef = null;
+    site.claimedBy = null;
+    const maxHp = Math.max(20, site.def.str * 4 + site.def.armor * 4);
+    site.maxHp = maxHp; site.hp = maxHp;
+    site.complete = true;
+    site.buildTimer = 0;
+    s.phase = 'idle';
+    s.targetBuildingId = null;
   }
 }

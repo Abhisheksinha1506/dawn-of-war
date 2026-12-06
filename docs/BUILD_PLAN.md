@@ -235,11 +235,15 @@ thinker-driven research with Next-In-Branch auto-advance. Research node
 costs parked for M7 (currency unknown). Saurians can't breed (female-
 only roster) — flagged for M8 scenario handling.*
 
-### M4 — Construction *(runnable: build a village)*
+### M4 — Construction ✅ DONE
 Signpost placement w/ hex validity preview, Builder queue, all
 in-scope buildings placeable, terrain constraints enforced.
 **Accept:** place hut/campfire/yak corral/wheat field/beehive/totem
 with correct costs; invalid terrain rejected; builders auto-construct.
+*Status: done — build menu (19 kinds), ghost preview green/yellow/red,
+signpost→builder FSM with cost deduction + timed build, road gated by
+research. Altars/temples deferred to M5 rituals (wiki/04 inference);
+building footprints are original-design sizes.*
 
 ### M5 — Magic *(runnable: cast Meteor)*
 Mana gen via Worshippers, capacity tiers, spell framework, Meteor +

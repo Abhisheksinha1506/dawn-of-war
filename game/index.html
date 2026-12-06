@@ -39,6 +39,11 @@
     }
     #bottombar button:hover { background: rgba(40, 50, 70, .9); border-color: #5a6a8a; }
     #gatherlabel { font: 11px ui-monospace, Menlo, monospace; color: #8a94ac; }
+    #buildmenu {
+      font: 12px ui-monospace, Menlo, monospace; color: #cfd6e4; max-width: 220px;
+      background: rgba(10, 14, 20, .85); border: 1px solid #3a4256;
+      border-radius: 5px; padding: 4px 6px;
+    }
     #selbox {
       position: absolute; display: none; z-index: 5; pointer-events: none;
       border: 1px solid rgba(127, 208, 255, .8);
@@ -55,6 +60,8 @@
     <div id="bottombar">
       <span id="gatherlabel">JOBS:</span><span id="jobs"></span>
       <span id="gatherlabel">GATHER:</span><span id="gather"></span>
+      <span id="gatherlabel">BUILD:</span>
+      <select id="buildmenu"><option value="">— pick —</option></select>
     </div>
     <div id="hint">LMB select / drag box · RMB move · click a resource node to gather · Space pause · +/- speed</div>
   </div>

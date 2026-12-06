@@ -186,9 +186,12 @@ export function updateJobs(
         s.workTimer -= WORK_TICK;
         const resKind: ResourceKind = node.kind === 'tree' ? 'wood' : node.kind === 'rock' ? 'stone' : node.kind;
         // Research bonuses (research.json effects; values are original design).
-        const mult = resKind === 'wood' ? (ctx?.research?.bonuses.woodGatherMultiplier ?? 0) : 0;
-        const flat = resKind === 'wood' ? (ctx?.research?.bonuses.woodGatherBonus ?? 0)
-          : resKind === 'stone' ? (ctx?.research?.bonuses.stoneGatherBonus ?? 0) : 0;
+        const b = ctx?.research?.bonuses ?? {};
+        const mult = resKind === 'wood' ? (b.woodGatherMultiplier ?? 0)
+          : resKind === 'stone' ? (b.stoneGatherMultiplier ?? 0) : 0;
+        const flat = resKind === 'wood' ? (b.woodGatherBonus ?? 0)
+          : resKind === 'stone' ? (b.stoneGatherBonus ?? 0)
+          : resKind === 'gold' ? (b.goldYieldBonus ?? 0) : 0;
         const take = Math.min(
           GATHER_RATE * WORK_TICK * Math.max(1, mult) + flat,
           node.amount, CARRY_CAPACITY - s.carryAmount);

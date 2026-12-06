@@ -8,7 +8,7 @@ import { makeUnit, updateUnit, orderMove, type Unit, type UnitState } from './si
 import { makeBuilding, makeSignpost, canPlace, buildingCenter, buildingSize, type Building } from './sim/building';
 import { assignJob, updateJobs, unitSex, FOOD_PER_UNIT_PER_SEC, type JobContext } from './sim/jobs';
 import { updateCombat } from './sim/combat';
-import { makeResearch, researchTick, researchProgress, type ResearchState } from './sim/research';
+import { makeResearch, researchTick, researchProgress, setFocusTrack, currentNodeCost, type ResearchState } from './sim/research';
 import {
   availableRituals, castRitual, manaCapacity, manaCost, rituals,
   targetKind, tickZones, validTarget, worshipTick, zoneSpeedMult,
@@ -47,7 +47,11 @@ const resources = factionRes.cromagnon; // player alias (HUD, casting)
 const buildings: Building[] = [];
 const units: Unit[] = [];
 const selected = new Set<number>();
-const research: ResearchState = makeResearch();
+// Per-faction research trees (M7/M8): each tribe's Thinkers advance its own.
+const researchByFaction: Record<FactionId, ResearchState> = {
+  cromagnon: makeResearch(), neanderthal: makeResearch(), saurian: makeResearch(),
+};
+const research = researchByFaction.cromagnon; // player alias (UI, placement)
 const birthRng = mulberry32(seed ^ 0xb17b);
 
 // ---- magic state (M5) ----
@@ -371,7 +375,8 @@ function handleClick(w: { x: number; y: number }, additive: boolean): void {
   if (node && !additive) {
     const gatherers = selectedUnits().filter(x => x.state.job === 'gatherer');
     if (gatherers.length) {
-      const kind: ResourceKind = node.kind === 'tree' ? 'wood' : node.kind === 'rock' ? 'stone' : 'food';
+      // node.kind → resource kind (tree→wood, rock→stone; others pass through)
+      const kind: ResourceKind = node.kind === 'tree' ? 'wood' : node.kind === 'rock' ? 'stone' : node.kind;
       issueGatherOrder(kind);
       return; // keep selection
     }
@@ -462,6 +467,7 @@ const JOB_BUTTONS: { job: Job; label: string; hint: string }[] = [
 ];
 const GATHER_BUTTONS: { kind: ResourceKind; label: string }[] = [
   { kind: 'wood', label: '🪵 Wood' }, { kind: 'stone', label: '🪨 Stone' }, { kind: 'food', label: '🍖 Food' },
+  { kind: 'gold', label: '🪙 Gold' }, { kind: 'silver', label: '🥈 Silver' }, { kind: 'bone', label: '🦴 Bone' },
 ];
 
 const jobsEl = document.getElementById('jobs') as HTMLDivElement;
@@ -523,6 +529,21 @@ function tryCast(wx: number, wy: number): void {
   magicEl.value = '';
 }
 
+// Research track picker — sets the player's focus track (M7).
+const researchMenuEl = document.getElementById('researchmenu') as HTMLSelectElement;
+{
+  const tracks = data.research.tracks as unknown as Record<string, { name: string }>;
+  for (const [id, t] of Object.entries(tracks)) {
+    const opt = document.createElement('option');
+    opt.value = id; opt.textContent = t.name;
+    researchMenuEl.appendChild(opt);
+  }
+}
+researchMenuEl.addEventListener('change', () => {
+  setFocusTrack(research, researchMenuEl.value || null);
+  flashHint(researchMenuEl.value ? `Research focus: ${researchMenuEl.selectedOptions[0]?.textContent}` : 'Research: auto (next in branch)');
+});
+
 for (const { job, label, hint } of JOB_BUTTONS) {
   const b = document.createElement('button');
   b.textContent = label; b.title = hint; b.dataset.job = job;
@@ -557,28 +578,38 @@ function step(dt: number): void {
   renderer.camera.clamp(world);
 
   // Economy: each faction's tribe consumes food; its food buildings produce.
+  // Agriculture/beekeeping/husbandry research adds to matching buildings' yield.
+  const FOOD_BONUS: Record<string, string> = {
+    wheat_field: 'wheatFoodBonus', yak_corral: 'yakFoodBonus', bee_hive: 'beehiveFoodBonus',
+  };
   for (const fac of ['cromagnon', 'neanderthal', 'saurian'] as FactionId[]) {
     const res = factionRes[fac];
     const pop = units.reduce((n, u) => n + (u.alive && u.faction === fac ? 1 : 0), 0);
     res.food = Math.max(0, res.food - pop * FOOD_PER_UNIT_PER_SEC * dt);
     for (const b of buildings) {
       if (b.faction === fac && b.complete && b.def.foodProduced) {
-        res.food += b.def.foodProduced * 0.05 * dt; // rate: original design
+        const bonusKey = FOOD_BONUS[b.kind];
+        const mult = bonusKey ? 1 + (researchByFaction[fac].bonuses[bonusKey] ?? 0) : 1;
+        res.food += b.def.foodProduced * 0.05 * mult * dt; // rate: original design
       }
     }
   }
 
-  // Research: thinkers physically at a campfire advance the tree.
-  let thinkersAtFire = 0;
-  for (const u of units) {
-    if (!u.alive || u.state.job !== 'thinker' || u.state.targetBuildingId == null) continue;
-    const site = buildings.find(b => b.id === u.state.targetBuildingId && b.kind === 'campfire');
-    if (!site) continue;
-    const c = buildingCenter(site);
-    if (Math.hypot(u.pos.x - c.x, u.pos.y - c.y) < 60) thinkersAtFire++;
+  // Research: thinkers physically at a faction's campfire advance its tree.
+  // Node costs are paid in wood (research.ts).
+  for (const fac of ['cromagnon', 'neanderthal', 'saurian'] as FactionId[]) {
+    let thinkersAtFire = 0;
+    for (const u of units) {
+      if (!u.alive || u.faction !== fac || u.state.job !== 'thinker' || u.state.targetBuildingId == null) continue;
+      const site = buildings.find(b => b.id === u.state.targetBuildingId && b.kind === 'campfire' && b.faction === fac);
+      if (!site) continue;
+      const c = buildingCenter(site);
+      if (Math.hypot(u.pos.x - c.x, u.pos.y - c.y) < 60) thinkersAtFire++;
+    }
+    const rs = researchByFaction[fac];
+    const completed = researchTick(rs, data, dt, thinkersAtFire, factionRes[fac]);
+    if (completed && fac === 'cromagnon') flashHint(`Research complete: ${completed}`);
   }
-  const completed = researchTick(research, data, dt, thinkersAtFire);
-  if (completed) flashHint(`Research complete: ${completed}`);
 
   // Worshippers generate mana at religious buildings (capacity-capped).
   for (const u of units) worshipTick(u, buildings, factionRes[u.faction], dt);
@@ -587,7 +618,8 @@ function step(dt: number): void {
   tickZones(zones, units, buildings, dt, simTime);
 
   // Combat: acquisition, chase orders, hits. Deaths drop bone nodes (M6).
-  const combat = updateCombat(units, buildings, dt, simTime);
+  const combat = updateCombat(units, buildings, dt, simTime,
+    (fac, key) => researchByFaction[fac]?.bonuses[key] ?? 0);
   for (const dead of combat.deaths) {
     burstAt(dead.pos.x, dead.pos.y, '#a02828', 24);
     // corpse → bone resource node (decay timing simplified — original design)
@@ -613,8 +645,9 @@ function step(dt: number): void {
   }
 
   // Per-unit: jobs FSM picks targets, updateUnit applies movement + fog.
-  const ctx: JobContext = { units, research, onBirth: spawnChild };
+  // JobContext carries the unit's own faction research (gather bonuses).
   for (const u of units) {
+    const ctx: JobContext = { units, research: researchByFaction[u.faction], onBirth: spawnChild };
     updateJobs(u, world, buildings, factionRes[u.faction], dt, null, ctx);
     const slow = zoneSpeedMult(zones, u.pos.x, u.pos.y, simTime);
     updateUnit(u, world, dt * slow, events, simTime);
@@ -632,7 +665,8 @@ function hud(): void {
   hudEl.textContent =
     `seed ${seed} · food ${resources.food | 0} · wood ${resources.wood | 0} · stone ${resources.stone | 0} · bone ${resources.bone | 0} · gold ${resources.gold | 0} · silver ${resources.silver | 0}\n` +
     `☁ mana ${resources.mana | 0}/${manaCap} · units ${units.filter(u => u.alive).length} · selected ${sel.length} · ${engine.speed}x · ${engine.paused ? 'PAUSED' : 'running'}` +
-    (rp ? `\nresearch: ${rp.name} ${Math.round(rp.frac * 100)}%` : '');
+    (rp ? `\nresearch: ${rp.name} ${Math.round(rp.frac * 100)}%` : '') +
+    (rp && currentNodeCost(research, data) > 0 ? ` (cost ${currentNodeCost(research, data)} wood)` : '');
 
   // unit card: first selected unit's stats (original design until M9 panels)
   const u = sel[0];

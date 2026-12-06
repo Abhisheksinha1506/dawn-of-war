@@ -131,15 +131,19 @@ notes per section. Effort: S/M/L. Wiki links specify behavior.
   interim until M8 mission objectives). Effort S.
 - [ ] Neanderthal demo mission winnable end-to-end. Effort M.
 
-## Milestone 7 — Research depth (BUILD_PLAN M7)
+## Milestone 7 — Research depth (BUILD_PLAN M7) ✅ DONE
 
-- [ ] Full tech tree: all documented tracks + **[original design:
-  costs/durations]**; branch structure from text.ini names. Effort L.
-  → `wiki/06`
-- [ ] Bonuses applied: carving multiples, wheat/yak/beehive yields,
-  weapon damage, refill rate, gold bonus, roads→stone bonus. Effort M.
-- [ ] Unlock gating for spells/units (dinosaur breedings, heavy
-  weapon, T-Rex). Effort M.
+- [x] Full tech tree: all documented tracks + costs/durations as
+  original-design placeholders; costs paid in wood at node start;
+  "Next In Branch" stays in-track; RESEARCH dropdown picks focus
+  track. Effort L. → `wiki/06`
+- [x] Bonuses applied: wood/stone gather mult+flat, gold yield,
+  wheat/yak/beehive food yield, weapon damage (+20%/pt), refill
+  rate (−15% cd/pt). Effort M.
+- [x] Unlock gating stored per faction (`isUnlocked`): road,
+  raft/javelin/catapult vehicles, catapult/raptor/pterodactyl/T-Rex
+  units — consumed by M8 scenario/production gating. Effort M.
+- [x] Per-faction research states (AI tribes research too). Effort S.
 
 ## Milestone 8 — Campaigns & skirmish (BUILD_PLAN M8)
 

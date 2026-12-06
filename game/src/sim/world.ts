@@ -173,6 +173,10 @@ export class World {
         if ((t === 'forest' || t === 'grass') && rng() < 0.7) { kind = 'tree'; amount = randInt(rng, 20, 60); }
         else if ((t === 'dirt' || t === 'sand' || t === 'grass') && rng() < 0.6) { kind = 'rock'; amount = randInt(rng, 20, 60); }
         else if (t === 'grass' && rng() < 0.4) { kind = 'food'; amount = randInt(rng, 15, 40); }
+        // Precious-metal nodes (original-design placement — sources give none).
+        // Both on walkable tiles so gatherers can reach them.
+        else if (t === 'dirt' && rng() < 0.12) { kind = 'gold'; amount = randInt(rng, 10, 30); }
+        else if ((t === 'sand' || t === 'snow') && rng() < 0.15) { kind = 'silver'; amount = randInt(rng, 10, 25); }
         if (!kind) continue;
         this.nodes.push({ id: this.nextNodeId++, kind, x, y, amount, maxAmount: amount });
       }

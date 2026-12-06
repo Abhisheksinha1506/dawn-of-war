@@ -9,6 +9,7 @@ import { effectiveStat, hasBuff } from './unit';
 import type { Building } from './building';
 import { buildingCenter } from './building';
 import { loadData } from '../core/data';
+import type { FactionId } from '../core/types';
 
 export interface Weapon {
   name: string;
@@ -99,6 +100,8 @@ export interface CombatResult {
  */
 export function updateCombat(
   units: Unit[], buildings: Building[], dt: number, now: number,
+  /** per-faction research bonus lookup (weaponDamageBonus / refillRateBonus) */
+  getBonus?: (faction: FactionId, key: string) => number,
 ): CombatResult {
   const result: CombatResult = { deaths: [], buildingDeaths: [] };
   const aggroTiles = (u: Unit) => u.sightRadius * AGGRO_MULT;
@@ -124,15 +127,18 @@ export function updateCombat(
 
     const w = weaponOf(u);
     const strBonus = Math.max(0, effectiveStat(u, 'str', now) - 4);
+    // Military research (original-design scaling: +20% dmg / -15% cooldown per point)
+    const dmgMult = 1 + 0.2 * (getBonus?.(u.faction, 'weaponDamageBonus') ?? 0);
+    const cdMult = Math.max(0.5, 1 - 0.15 * (getBonus?.(u.faction, 'refillRateBonus') ?? 0));
 
     if (target) {
       const d = Math.hypot(target.pos.x - u.pos.x, target.pos.y - u.pos.y);
       if (d <= w.range) {
         u.target = null;
         if (u.attackCd <= 0) {
-          u.attackCd = w.cooldown;
+          u.attackCd = w.cooldown * cdMult;
           const armor = effectiveStat(target, 'armor', now);
-          const dmg = Math.max(1, Math.round(w.damage + strBonus - armor * 0.4));
+          const dmg = Math.max(1, Math.round((w.damage + strBonus - armor * 0.4) * dmgMult));
           target.hp -= dmg;
           // retaliation: victim fights back if able
           if (target.alive && !isWarriorJob(target.state.job)) {
@@ -155,8 +161,8 @@ export function updateCombat(
       if (d <= reach) {
         u.target = null;
         if (u.attackCd <= 0) {
-          u.attackCd = w.cooldown;
-          const dmg = Math.max(1, Math.round(w.damage + strBonus - targetBuilding.def.armor * 0.4));
+          u.attackCd = w.cooldown * cdMult;
+          const dmg = Math.max(1, Math.round((w.damage + strBonus - targetBuilding.def.armor * 0.4) * dmgMult));
           targetBuilding.hp -= dmg;
           if (targetBuilding.hp <= 0) {
             targetBuilding.hp = 0;

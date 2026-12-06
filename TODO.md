@@ -50,16 +50,21 @@ notes per section. Effort: S/M/L. Wiki links specify behavior.
   *(only Gatherer productive; others seek sites/idle until their Ms)*
 - [x] Gather loop: node → carry → dropoff (hut/carving hut). Effort M.
 
-## Milestone 3 — Economy & breeding (BUILD_PLAN M3)
+## Milestone 3 — Economy & breeding (BUILD_PLAN M3) ✅ DONE
 
-- [ ] Resource counters + top HUD bar (food/wood/stone/bone/gold/
-  silver/mana). Effort S. → `wiki/06`
-- [ ] Food surplus → breeding; Parents idle at zero; hut births.
+- [x] Resource counters + top HUD bar (food/wood/stone/bone/gold/
+  silver/mana). Effort S. → `wiki/06` *(HUD bar done in M2; all 7 counters shown)*
+- [x] Food surplus → breeding; Parents idle at zero; hut births.
   Effort M. → `wiki/06`, `wiki/08`
-- [ ] Stat inheritance on birth — bounded random within parent ranges
+  *(BREED_FOOD_COST=10, GESTATION=30s, eat rate 1/20s per unit — all
+  original-design placeholders, wiki/12)*
+- [x] Stat inheritance on birth — bounded random within parent ranges
   **[original design: genetics formula unknown]**. Effort S.
-- [ ] Thinker research assignment (auto-advance "next in branch").
+  *(newborns default to Thinker job per wiki/06 stated behavior)*
+- [x] Thinker research assignment (auto-advance "next in branch").
   Effort S. → `wiki/08`
+  *(presence-based progress at campfire; node costs unused — currency
+  unknown; full research UI is M7)*
 
 ## Milestone 4 — Construction (BUILD_PLAN M4)
 

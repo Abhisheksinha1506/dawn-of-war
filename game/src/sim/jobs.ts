@@ -7,8 +7,9 @@
 import { TILE, type World } from './world';
 import { makeUnitState, type Unit, type UnitState } from './unit';
 import type { Building } from './building';
-import type { Job, ResourceKind, Resources } from '../core/types';
+import type { Job, ResourceKind, Resources, Vec2 } from '../core/types';
 import { buildingCenter } from './building';
+import type { ResearchState } from './research';
 
 export { makeUnitState };
 export type { UnitState };
@@ -18,6 +19,27 @@ const GATHER_RATE = 2;                 // resource/sec while working — origina
 const WORK_TICK = 0.5;                 // seconds per gather action
 const DEPOSIT_RATE = 4;                // resource/sec while depositing
 
+// Breeding constants — costs/durations are original design (wiki/12: genetics
+// formula and timing unknown). FoodNeeded=1/unit is stated (wiki/06).
+export const BREED_FOOD_COST = 10;
+export const GESTATION_TIME = 30;      // seconds
+export const FOOD_PER_UNIT_PER_SEC = 1 / 20; // each tribesman eats ~1 food / 20s — original design
+
+/** Extra context for jobs that need the whole unit list or research state. */
+export interface JobContext {
+  units?: Unit[];
+  research?: ResearchState;
+  /** Called when gestation completes; returns the newborn (added to `units`). */
+  onBirth?: (parentA: Unit, parentB: Unit, at: Vec2) => Unit | null;
+}
+
+/** 'male' | 'female' | 'na' from the entity key (saurians are female-only). */
+export function unitSex(u: Unit): 'male' | 'female' | 'na' {
+  if (u.kind.endsWith('_male')) return 'male';
+  if (u.kind.endsWith('_female')) return 'female';
+  return 'na';
+}
+
 export function assignJob(u: Unit, job: Job): void {
   u.state.job = job;
   // Reset phase on job change; keep position.
@@ -25,6 +47,7 @@ export function assignJob(u: Unit, job: Job): void {
   u.state.gatherKind = null; u.state.gatherNodeId = null;
   u.state.carryKind = null; u.state.carryAmount = 0;
   u.state.workTimer = 0; u.state.targetBuildingId = null;
+  u.state.partnerId = null;
   u.target = null;
 }
 
@@ -87,6 +110,7 @@ export function updateJobs(
   u: Unit, world: World, buildings: Building[],
   resources: Resources, dt: number,
   gatherOrder?: ResourceKind | null,
+  ctx?: JobContext,
 ): void {
   const s = u.state;
   if (!u.alive) return;
@@ -107,9 +131,15 @@ export function updateJobs(
     // when food is zero — analogous "wait" state here).
   }
 
+  if (s.job === 'parent') {
+    updateParent(u, buildings, resources, dt, ctx);
+    return;
+  }
+
   if (s.job !== 'gatherer') {
-    // warrior/guard/sentry/thinker/worshipper/parent/builder/hero/shaman/zombie:
+    // warrior/guard/sentry/thinker/builder/hero/shaman/zombie:
     // combat & production behaviors land in later milestones; units hold position.
+    // (Thinkers "work" by physical presence at the campfire — research.ts counts them.)
     return;
   }
 
@@ -143,11 +173,18 @@ export function updateJobs(
       s.workTimer += dt;
       if (s.workTimer >= WORK_TICK) {
         s.workTimer -= WORK_TICK;
-        const take = Math.min(GATHER_RATE * WORK_TICK, node.amount, CARRY_CAPACITY - s.carryAmount);
+        const resKind: ResourceKind = node.kind === 'tree' ? 'wood' : node.kind === 'rock' ? 'stone' : node.kind;
+        // Research bonuses (research.json effects; values are original design).
+        const mult = resKind === 'wood' ? (ctx?.research?.bonuses.woodGatherMultiplier ?? 0) : 0;
+        const flat = resKind === 'wood' ? (ctx?.research?.bonuses.woodGatherBonus ?? 0)
+          : resKind === 'stone' ? (ctx?.research?.bonuses.stoneGatherBonus ?? 0) : 0;
+        const take = Math.min(
+          GATHER_RATE * WORK_TICK * Math.max(1, mult) + flat,
+          node.amount, CARRY_CAPACITY - s.carryAmount);
         if (take > 0) {
           node.amount -= take;
           s.carryAmount += take;
-          s.carryKind = node.kind === 'tree' ? 'wood' : node.kind === 'rock' ? 'stone' : node.kind;
+          s.carryKind = resKind;
           if (s.carryAmount >= CARRY_CAPACITY) s.phase = 'toDropoff';
         }
       }
@@ -177,5 +214,50 @@ export function updateJobs(
       }
       break;
     }
+  }
+}
+
+// ---- Parent job: pair bonding at a hut → gestation → birth ----
+// Wiki/06: male+female highlighted → Parents → newborn inside hut; parents
+// wait outside when food runs out; newborns default to Thinker role.
+
+const NEAR_SITE_PX = 40;
+
+function updateParent(
+  u: Unit, buildings: Building[], resources: Resources, dt: number, ctx?: JobContext,
+): void {
+  const s = u.state;
+  const hut = buildings.find(b => b.id === s.targetBuildingId)
+    ?? buildings.filter(b => siteKindsFor('parent').includes(b.kind) && b.faction === u.faction)
+        .sort((a, b) => {
+          const ca = buildingCenter(a), cb = buildingCenter(b);
+          return (ca.x - u.pos.x) ** 2 + (ca.y - u.pos.y) ** 2
+               - (cb.x - u.pos.x) ** 2 - (cb.y - u.pos.y) ** 2;
+        })[0];
+  if (!hut) return; // no hut: wait in place (parents idle without housing)
+
+  const c = buildingCenter(hut);
+  const distToHut = Math.hypot(u.pos.x - c.x, u.pos.y - c.y);
+  const partner = ctx?.units?.find(x => x.id === s.partnerId && x.alive);
+  const partnerNear = !!partner &&
+    Math.hypot(partner.pos.x - c.x, partner.pos.y - c.y) < NEAR_SITE_PX * 2;
+
+  if (s.phase === 'gestating') {
+    s.workTimer -= dt;
+    if (s.workTimer <= 0) {
+      if (partner && ctx?.onBirth) ctx.onBirth(u, partner, c);
+      s.phase = 'idle';
+      s.workTimer = 0;
+    }
+    return;
+  }
+
+  // Arrived at hut with partner, food available → start gestation.
+  // (Food < cost → parents wait; matches "Parents idle at zero food".)
+  if (distToHut < NEAR_SITE_PX && partner && partnerNear && partner.state.phase !== 'gestating' &&
+      resources.food >= BREED_FOOD_COST && unitSex(u) !== 'na' && unitSex(partner) !== unitSex(u)) {
+    resources.food -= BREED_FOOD_COST;
+    s.phase = 'gestating';
+    s.workTimer = GESTATION_TIME;
   }
 }

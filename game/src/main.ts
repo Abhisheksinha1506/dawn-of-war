@@ -4,16 +4,19 @@
 
 import { World, TILE, seedFromQuery, centerOf } from './sim/world';
 import { loadData } from './core/data';
-import { makeUnit, updateUnit, orderMove, type Unit } from './sim/unit';
-import { makeBuilding, canPlace, type Building } from './sim/building';
-import { assignJob, updateJobs, type UnitState } from './sim/jobs';
+import { makeUnit, updateUnit, orderMove, type Unit, type UnitState } from './sim/unit';
+import { makeBuilding, canPlace, buildingCenter, type Building } from './sim/building';
+import { assignJob, updateJobs, unitSex, FOOD_PER_UNIT_PER_SEC, type JobContext } from './sim/jobs';
+import { makeResearch, researchTick, researchProgress, type ResearchState } from './sim/research';
+import { mulberry32 } from './core/rng';
+import type { Stats } from './core/types';
 import { Renderer } from './render/renderer';
 import { Engine } from './core/engine';
 import { EventBus } from './core/events';
 import { ZERO_RESOURCES, type FactionId, type Job, type ResourceKind, type Resources } from './core/types';
 
 const MAP_W = 64, MAP_H = 64;
-const START_UNITS = 6;
+const START_UNITS = 4; // tutorial opening state (help script): 4 tribesfolk
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const hudEl = document.getElementById('hud') as HTMLDivElement;
@@ -27,10 +30,13 @@ const world = new World(MAP_W, MAP_H, seed, events);
 const renderer = new Renderer(canvas, window.innerWidth, window.innerHeight);
 
 // ---- game state ----
-const resources: Resources = { ...ZERO_RESOURCES };
+// Starting resources per tutorial ("you start with ... 10 wood, 10 stone").
+const resources: Resources = { ...ZERO_RESOURCES, wood: 10, stone: 10 };
 const buildings: Building[] = [];
 const units: Unit[] = [];
 const selected = new Set<number>();
+const research: ResearchState = makeResearch();
+const birthRng = mulberry32(seed ^ 0xb17b);
 
 function entityStats(kind: string) {
   const def = (data.entities.units as Record<string, { str: number; spd: number; smarts: number; spirit: number; armor: number }>)[kind];
@@ -103,6 +109,59 @@ function selectedUnits(): Unit[] {
 function issueGatherOrder(kind: ResourceKind): void {
   for (const u of selectedUnits()) {
     if (u.state.job === 'gatherer') u.state.gatherKind = kind;
+  }
+}
+
+// ---- breeding ----
+
+/** Newborn stats: each stat rolled uniformly within the parents' range
+ *  (bounded inheritance — exact genetics formula unknown, wiki/12). */
+function inheritStats(a: Stats, b: Stats): Stats {
+  const roll = (x: number, y: number) => x + Math.floor(birthRng() * (Math.abs(y - x) + 1)) * Math.sign(y - x || 1);
+  return {
+    str: roll(a.str, b.str), spd: roll(a.spd, b.spd),
+    smarts: roll(a.smarts, b.smarts), spirit: roll(a.spirit, b.spirit),
+    armor: roll(a.armor, b.armor),
+  };
+}
+
+/** Child entity key by faction + sex (saurians are female-only per factions.json). */
+function childKind(faction: FactionId, sex: 'male' | 'female'): string {
+  const f = data.factions.factions[faction];
+  return sex === 'male' ? f.maleUnit : f.femaleUnit;
+}
+
+function spawnChild(a: Unit, b: Unit, at: { x: number; y: number }): Unit {
+  const sex = birthRng() < 0.5 ? 'male' : 'female';
+  const kind = childKind(a.faction, sex);
+  const stats = inheritStats(a.stats, b.stats);
+  const speed = (stats.spd || 5) * 18;
+  const child = makeUnit(kind, a.faction, { x: at.x + (birthRng() - 0.5) * 24, y: at.y + (birthRng() - 0.5) * 24 },
+    speed, 4, stats);
+  assignJob(child, 'thinker'); // newborns default to Thinker (wiki/06, stated)
+  units.push(child);
+  return child;
+}
+
+/** Pair selected units as Parents: each gets an opposite-sex partner
+ *  (preferring other selected units, else nearest same-faction tribesfolk). */
+function makeParents(sel: Unit[]): void {
+  for (const u of sel) {
+    if (u.state.job === 'parent' && u.state.partnerId != null) continue;
+    assignJob(u, 'parent');
+    const sex = unitSex(u);
+    if (sex === 'na') continue;
+    const candidates = units.filter(x => x.alive && x.id !== u.id && x.faction === u.faction &&
+      unitSex(x) !== 'na' && unitSex(x) !== sex);
+    // prefer already-selected partners
+    const partner = candidates.find(x => selected.has(x.id)) ??
+      candidates.sort((p, q) =>
+        (p.pos.x - u.pos.x) ** 2 + (p.pos.y - u.pos.y) ** 2 -
+        (q.pos.x - u.pos.x) ** 2 - (q.pos.y - u.pos.y) ** 2)[0];
+    if (!partner) continue;
+    u.state.partnerId = partner.id;
+    if (partner.state.job !== 'parent') assignJob(partner, 'parent');
+    partner.state.partnerId = u.id;
   }
 }
 
@@ -237,7 +296,8 @@ for (const { job, label, hint } of JOB_BUTTONS) {
   b.textContent = label; b.title = hint; b.dataset.job = job;
   b.onclick = () => {
     const targets = selectedUnits();
-    for (const u of targets) assignJob(u, job);
+    if (job === 'parent') makeParents(targets);
+    else for (const u of targets) assignJob(u, job);
     flashHint(hint);
   };
   jobsEl.appendChild(b);
@@ -263,10 +323,31 @@ function step(dt: number): void {
   if (keys.has('d') || keys.has('arrowright')) renderer.camera.x += pan;
   renderer.camera.clamp(world);
 
-  // Per-unit: jobs FSM picks targets, updateUnit applies movement + fog.
+  // Economy: tribe consumes food; food-producing buildings generate it.
+  const pop = units.reduce((n, u) => n + (u.alive ? 1 : 0), 0);
+  resources.food = Math.max(0, resources.food - pop * FOOD_PER_UNIT_PER_SEC * dt);
+  for (const b of buildings) {
+    if (b.complete && b.def.foodProduced) {
+      resources.food += b.def.foodProduced * 0.05 * dt; // rate: original design
+    }
+  }
+
+  // Research: thinkers physically at a campfire advance the tree.
+  let thinkersAtFire = 0;
   for (const u of units) {
-    // gatherers with no active order pick up their last gatherKind
-    updateJobs(u, world, buildings, resources, dt);
+    if (!u.alive || u.state.job !== 'thinker' || u.state.targetBuildingId == null) continue;
+    const site = buildings.find(b => b.id === u.state.targetBuildingId && b.kind === 'campfire');
+    if (!site) continue;
+    const c = buildingCenter(site);
+    if (Math.hypot(u.pos.x - c.x, u.pos.y - c.y) < 60) thinkersAtFire++;
+  }
+  const completed = researchTick(research, data, dt, thinkersAtFire);
+  if (completed) flashHint(`Research complete: ${completed}`);
+
+  // Per-unit: jobs FSM picks targets, updateUnit applies movement + fog.
+  const ctx: JobContext = { units, research, onBirth: spawnChild };
+  for (const u of units) {
+    updateJobs(u, world, buildings, resources, dt, null, ctx);
     updateUnit(u, world, dt, events);
   }
   world.endTick();
@@ -277,9 +358,11 @@ let hudTick = 0;
 function hud(): void {
   if (++hudTick % 15 !== 0) return;
   const sel = selectedUnits();
+  const rp = researchProgress(research, data);
   hudEl.textContent =
     `seed ${seed} · food ${resources.food | 0} · wood ${resources.wood | 0} · stone ${resources.stone | 0} · bone ${resources.bone | 0} · gold ${resources.gold | 0} · silver ${resources.silver | 0}\n` +
-    `units ${units.filter(u => u.alive).length} · selected ${sel.length} · speed ${engine.speed}x · ${engine.paused ? 'PAUSED' : 'running'}`;
+    `units ${units.filter(u => u.alive).length} · selected ${sel.length} · speed ${engine.speed}x · ${engine.paused ? 'PAUSED' : 'running'}` +
+    (rp ? `\nresearch: ${rp.name} ${Math.round(rp.frac * 100)}%` : '');
 
   // unit card: first selected unit's stats (original design until M9 panels)
   const u = sel[0];

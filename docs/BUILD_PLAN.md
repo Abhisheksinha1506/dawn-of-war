@@ -223,12 +223,17 @@ food to dropoffs; deselect/reselect works; jobs visible on unit card.
 *Status: done — gather FSM + site-seeking stubs for other jobs; combat
 HP/separation deferred to M6; interact/board orders deferred to M4/M5.*
 
-### M3 — Economy & breeding *(runnable: grow a village)*
+### M3 — Economy & breeding ✅ DONE
 Resources HUD, food surplus → breeding, hut birth, Parent idle at 0
 food, stat inheritance (Str/Spd/Smarts/Spirit rolled within parent
 ranges — **[original design: exact genetics unknown]**).
 **Accept:** start with 4 units +10 wood/10 stone (per help script);
 breed to 8+; food counter behaves per wiki rules.
+*Status: done — 4 starting units +10w/10s, food consumption + building
+production, parent pairing/gestation/birth, bounded stat inheritance,
+thinker-driven research with Next-In-Branch auto-advance. Research node
+costs parked for M7 (currency unknown). Saurians can't breed (female-
+only roster) — flagged for M8 scenario handling.*
 
 ### M4 — Construction *(runnable: build a village)*
 Signpost placement w/ hex validity preview, Builder queue, all

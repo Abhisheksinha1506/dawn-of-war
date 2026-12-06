@@ -7,7 +7,7 @@ import type { FactionId, Job, ResourceKind, Stats, Vec2 } from '../core/types';
 
 let nextUnitId = 1;
 
-export type GatherPhase = 'idle' | 'toNode' | 'working' | 'toDropoff' | 'depositing';
+export type GatherPhase = 'idle' | 'toNode' | 'working' | 'toDropoff' | 'depositing' | 'gestating';
 
 /** Per-unit job/behavior state (jobs.ts drives the FSM). */
 export interface UnitState {
@@ -19,6 +19,8 @@ export interface UnitState {
   carryAmount: number;
   workTimer: number;
   targetBuildingId: number | null;
+  /** Parent job: id of the breeding partner (male+female pair). */
+  partnerId: number | null;
 }
 
 export function makeUnitState(): UnitState {
@@ -26,7 +28,7 @@ export function makeUnitState(): UnitState {
     job: 'none', phase: 'idle',
     gatherKind: null, gatherNodeId: null,
     carryKind: null, carryAmount: 0,
-    workTimer: 0, targetBuildingId: null,
+    workTimer: 0, targetBuildingId: null, partnerId: null,
   };
 }
 

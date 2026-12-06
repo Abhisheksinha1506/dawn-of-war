@@ -20,14 +20,43 @@
       z-index: 10; font: 12px ui-monospace, Menlo, monospace; color: #9fb0cc;
       background: rgba(10, 14, 20, .72); border: 1px solid #2a3140;
       border-radius: 6px; padding: 6px 14px; user-select: none; pointer-events: none;
+      max-width: 70vw; text-align: center;
+    }
+    #unitcard {
+      position: absolute; top: 8px; right: 8px; z-index: 10; display: none;
+      font: 12px/1.5 ui-monospace, Menlo, monospace; color: #cfd6e4;
+      background: rgba(10, 14, 20, .72); border: 1px solid #2a3140;
+      border-radius: 6px; padding: 8px 12px; user-select: none; pointer-events: none;
+    }
+    #bottombar {
+      position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%);
+      z-index: 10; display: flex; gap: 6px; align-items: center;
+    }
+    #bottombar button {
+      font: 12px ui-monospace, Menlo, monospace; color: #cfd6e4;
+      background: rgba(10, 14, 20, .85); border: 1px solid #3a4256;
+      border-radius: 5px; padding: 5px 10px; cursor: pointer;
+    }
+    #bottombar button:hover { background: rgba(40, 50, 70, .9); border-color: #5a6a8a; }
+    #gatherlabel { font: 11px ui-monospace, Menlo, monospace; color: #8a94ac; }
+    #selbox {
+      position: absolute; display: none; z-index: 5; pointer-events: none;
+      border: 1px solid rgba(127, 208, 255, .8);
+      background: rgba(127, 208, 255, .08);
     }
   </style>
 </head>
 <body>
   <div id="app">
     <canvas id="game"></canvas>
+    <div id="selbox"></div>
     <div id="hud"></div>
-    <div id="hint">WASD/arrows pan · wheel zoom · drag middle/right to pan · ?seed=N for map seed</div>
+    <div id="unitcard"></div>
+    <div id="bottombar">
+      <span id="gatherlabel">JOBS:</span><span id="jobs"></span>
+      <span id="gatherlabel">GATHER:</span><span id="gather"></span>
+    </div>
+    <div id="hint">LMB select / drag box · RMB move · click a resource node to gather · Space pause · +/- speed</div>
   </div>
   <script type="module" src="/src/main.ts"></script>
 </body>

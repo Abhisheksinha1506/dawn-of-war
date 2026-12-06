@@ -1,85 +1,261 @@
-// Boot: load content data, build world, wire input + loop.
-// M1 scope: seeded map, camera pan/zoom, fog reveal via scout units.
+// Boot: load content data, build world + starter village, wire input + loop.
+// M2 scope: real tribesfolk stats, selection (click/drag-box), five jobs,
+// gather loop to dropoff buildings. Combat/magic/construction in later Ms.
 
-import { World, seedFromQuery, centerOf } from './sim/world';
+import { World, TILE, seedFromQuery, centerOf } from './sim/world';
 import { loadData } from './core/data';
 import { makeUnit, updateUnit, orderMove, type Unit } from './sim/unit';
+import { makeBuilding, canPlace, type Building } from './sim/building';
+import { assignJob, updateJobs, type UnitState } from './sim/jobs';
 import { Renderer } from './render/renderer';
 import { Engine } from './core/engine';
 import { EventBus } from './core/events';
-import type { FactionId } from './core/types';
+import { ZERO_RESOURCES, type FactionId, type Job, type ResourceKind, type Resources } from './core/types';
 
 const MAP_W = 64, MAP_H = 64;
-const SCOUT_COUNT = 3;
+const START_UNITS = 6;
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const hudEl = document.getElementById('hud') as HTMLDivElement;
+const unitCardEl = document.getElementById('unitcard') as HTMLDivElement;
+const selboxEl = document.getElementById('selbox') as HTMLDivElement;
 const events = new EventBus();
 
 const seed = seedFromQuery(location.search);
-const data = loadData(); // bundled JSON — validates at build/test time
+const data = loadData();
 const world = new World(MAP_W, MAP_H, seed, events);
 const renderer = new Renderer(canvas, window.innerWidth, window.innerHeight);
 
-// Spawn scout units (player faction) near map center — M1 placeholder for
-// the real starting-village logic in M3/M8.
-const start = centerOf(world);
+// ---- game state ----
+const resources: Resources = { ...ZERO_RESOURCES };
+const buildings: Building[] = [];
 const units: Unit[] = [];
-for (let i = 0; i < SCOUT_COUNT; i++) {
-  const u = makeUnit('scout', 'cromagnon' as FactionId,
-    { x: start.x + (i - 1) * 40, y: start.y + (i % 2) * 30 }, 95, 4);
+const selected = new Set<number>();
+
+function entityStats(kind: string) {
+  const def = (data.entities.units as Record<string, { str: number; spd: number; smarts: number; spirit: number; armor: number }>)[kind];
+  return def ? { str: def.str, spd: def.spd, smarts: def.smarts, spirit: def.spirit, armor: def.armor } : undefined;
+}
+function buildingDef(kind: string) {
+  return (data.entities.buildings as Record<string, Parameters<typeof makeBuilding>[1]>)[kind];
+}
+
+// ---- starter village: hut + campfire + totem near map center (original design:
+// scenario setups land in M8; this mirrors the tutorial's opening state) ----
+const start = centerOf(world);
+const startTile = { x: Math.floor(start.x / TILE), y: Math.floor(start.y / TILE) };
+
+function tryPlace(kind: string, dx: number, dy: number): Building | null {
+  const def = buildingDef(kind);
+  if (!def) return null;
+  for (let r = 0; r < 12; r++) {
+    for (let a = 0; a < 16; a++) {
+      const tx = startTile.x + dx + Math.round(Math.cos(a / 16 * Math.PI * 2) * r);
+      const ty = startTile.y + dy + Math.round(Math.sin(a / 16 * Math.PI * 2) * r);
+      if (canPlace(world, buildings, kind, tx, ty)) {
+        const b = makeBuilding(kind, def, 'cromagnon', tx, ty);
+        buildings.push(b);
+        return b;
+      }
+    }
+  }
+  return null;
+}
+
+tryPlace('cromagnon_hut', 0, 0);
+tryPlace('campfire', 4, 0);
+tryPlace('earth_totem', -4, 0);
+
+// starting tribesfolk — real stats from entities.json
+const unitKinds = ['cromagnon_male', 'cromagnon_female'];
+for (let i = 0; i < START_UNITS; i++) {
+  const kind = unitKinds[i % 2];
+  const stats = entityStats(kind);
+  const speed = (stats?.spd ?? 5) * 18; // stat→px/s mapping: original design
+  const u = makeUnit(kind, 'cromagnon' as FactionId,
+    { x: start.x + ((i % 3) - 1) * 36, y: start.y + Math.floor(i / 3) * 30 - 15 },
+    speed, 4, stats);
   units.push(u);
 }
-// Center camera on village
 renderer.camera.x = start.x; renderer.camera.y = start.y;
+
+// ---- selection helpers ----
+function unitAtWorld(wx: number, wy: number, faction?: FactionId): Unit | null {
+  let best: Unit | null = null, bd = 18 * 18;
+  for (const u of units) {
+    if (!u.alive) continue;
+    if (faction && u.faction !== faction) continue;
+    const d = (u.pos.x - wx) ** 2 + (u.pos.y - wy) ** 2;
+    if (d < bd) { bd = d; best = u; }
+  }
+  return best;
+}
+
+function nodeAtWorld(wx: number, wy: number) {
+  const tx = Math.floor(wx / TILE), ty = Math.floor(wy / TILE);
+  return world.nodes.find(n => n.x === tx && n.y === ty && n.amount > 0) ?? null;
+}
+
+function selectedUnits(): Unit[] {
+  return units.filter(u => u.alive && selected.has(u.id));
+}
+
+function issueGatherOrder(kind: ResourceKind): void {
+  for (const u of selectedUnits()) {
+    if (u.state.job === 'gatherer') u.state.gatherKind = kind;
+  }
+}
 
 // ---- input ----
 const keys = new Set<string>();
-const PAN_SPEED = 600; // world px/sec at zoom 1
+const PAN_SPEED = 600;
 let panning = false, lastMX = 0, lastMY = 0;
+let dragStart: { x: number; y: number } | null = null;
+let dragRect: { x0: number; y0: number; x1: number; y1: number } | null = null;
 
 function canvasPos(e: MouseEvent | WheelEvent): { x: number; y: number } {
   const r = canvas.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
+function toWorld(p: { x: number; y: number }) { return renderer.camera.screenToWorld(p.x, p.y); }
 
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('mousedown', e => {
-  if (e.button === 1 || e.button === 2) { panning = true; lastMX = e.clientX; lastMY = e.clientY; }
+  const p = canvasPos(e);
+  if (e.button === 1 || e.button === 2) { panning = true; lastMX = e.clientX; lastMY = e.clientY; return; }
+  if (e.button === 0) { dragStart = p; dragRect = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }; }
 });
-window.addEventListener('mouseup', () => { panning = false; });
+window.addEventListener('mouseup', e => {
+  if (panning) { panning = false; return; }
+  if (e.button !== 0 || !dragStart || !dragRect) return;
+  const p = canvasPos(e as MouseEvent);
+  dragRect.x1 = p.x; dragRect.y1 = p.y;
+  const w0 = toWorld({ x: dragRect.x0, y: dragRect.y0 });
+  const w1 = toWorld({ x: dragRect.x1, y: dragRect.y1 });
+  const minX = Math.min(w0.x, w1.x), maxX = Math.max(w0.x, w1.x);
+  const minY = Math.min(w0.y, w1.y), maxY = Math.max(w0.y, w1.y);
+  const isClick = Math.hypot(p.x - dragStart.x, p.y - dragStart.y) < 6;
+
+  if (isClick) {
+    handleClick(w0, e.shiftKey);
+  } else {
+    // box select — player faction only
+    selected.clear();
+    for (const u of units) {
+      if (u.alive && u.faction === 'cromagnon' &&
+          u.pos.x >= minX && u.pos.x <= maxX && u.pos.y >= minY && u.pos.y <= maxY) {
+        selected.add(u.id);
+      }
+    }
+  }
+  dragStart = null;
+  // keep dragRect until next frame clears it visually
+});
 window.addEventListener('mousemove', e => {
-  if (!panning) return;
-  const dx = e.clientX - lastMX, dy = e.clientY - lastMY;
-  lastMX = e.clientX; lastMY = e.clientY;
-  renderer.camera.pan(dx, dy);
+  if (panning) {
+    const dx = e.clientX - lastMX, dy = e.clientY - lastMY;
+    lastMX = e.clientX; lastMY = e.clientY;
+    renderer.camera.pan(dx, dy);
+    return;
+  }
+  if (dragStart && dragRect) {
+    const p = canvasPos(e);
+    dragRect.x1 = p.x; dragRect.y1 = p.y;
+    const r = canvas.getBoundingClientRect();
+    const x = Math.min(dragRect.x0, dragRect.x1), y = Math.min(dragRect.y0, dragRect.y1);
+    const w = Math.abs(dragRect.x1 - dragRect.x0), h = Math.abs(dragRect.y1 - dragRect.y0);
+    selboxEl.style.display = 'block';
+    selboxEl.style.left = `${x + r.left}px`; selboxEl.style.top = `${y + r.top}px`;
+    selboxEl.style.width = `${w}px`; selboxEl.style.height = `${h}px`;
+  }
+});
+window.addEventListener('mouseup', () => { selboxEl.style.display = 'none'; });
+
+function handleClick(w: { x: number; y: number }, additive: boolean): void {
+  const u = unitAtWorld(w.x, w.y);
+  if (u && u.faction === 'cromagnon') {
+    if (!additive) selected.clear();
+    selected.add(u.id);
+    return;
+  }
+  // clicked empty ground / enemy / node: deselect unless additive
+  const node = nodeAtWorld(w.x, w.y);
+  if (node && !additive) {
+    const gatherers = selectedUnits().filter(x => x.state.job === 'gatherer');
+    if (gatherers.length) {
+      const kind: ResourceKind = node.kind === 'tree' ? 'wood' : node.kind === 'rock' ? 'stone' : 'food';
+      issueGatherOrder(kind);
+      return; // keep selection
+    }
+  }
+  if (!additive) selected.clear();
+}
+
+canvas.addEventListener('click', e => {
+  if (e.button !== 2) return;
+  const p = canvasPos(e);
+  const w = toWorld(p);
+  const targets = selectedUnits();
+  if (!targets.length) return;
+  // right-click: move order (attack orders land in M6)
+  for (const u of targets) orderMove(u, world, w);
 });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   const p = canvasPos(e);
   renderer.camera.zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, p.x, p.y, world);
 }, { passive: false });
-canvas.addEventListener('click', e => {
-  // Right-click/ctrl-click orders selected units — full selection lands M2.
-  if (e.button !== 2) return;
-  const p = canvasPos(e);
-  const w = renderer.camera.screenToWorld(p.x, p.y);
-  for (const u of units) orderMove(u, world, w);
-});
 window.addEventListener('keydown', e => {
   keys.add(e.key.toLowerCase());
-  if (e.key === ' ') { engine.togglePause(); }
+  if (e.key === ' ') { engine.togglePause(); e.preventDefault(); }
   if (e.key === '+' || e.key === '=') engine.setSpeed(2);
   if (e.key === '-') engine.setSpeed(0.5);
+  if (e.key === 'Escape') selected.clear();
 });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-window.addEventListener('resize', () => {
-  renderer.resize(window.innerWidth, window.innerHeight);
-});
+window.addEventListener('resize', () => renderer.resize(window.innerWidth, window.innerHeight));
+
+// ---- job assignment UI ----
+const JOB_BUTTONS: { job: Job; label: string; hint: string }[] = [
+  { job: 'gatherer', label: '⛏ Gatherer', hint: 'Harvests wood/stone/food — pick a resource below, then click a node' },
+  { job: 'builder', label: '🔨 Builder', hint: 'Constructs signposted buildings (arrives M4)' },
+  { job: 'warrior', label: '⚔ Warrior', hint: 'Fights enemies (combat arrives M6)' },
+  { job: 'thinker', label: '📜 Thinker', hint: 'Researches at the Campfire (arrives M7)' },
+  { job: 'worshipper', label: '🙏 Worshipper', hint: 'Prays at religious buildings for mana (arrives M5)' },
+  { job: 'parent', label: '👶 Parent', hint: 'Breeds new tribesfolk at huts (arrives M3)' },
+];
+const GATHER_BUTTONS: { kind: ResourceKind; label: string }[] = [
+  { kind: 'wood', label: '🪵 Wood' }, { kind: 'stone', label: '🪨 Stone' }, { kind: 'food', label: '🍖 Food' },
+];
+
+const jobsEl = document.getElementById('jobs') as HTMLDivElement;
+const gatherEl = document.getElementById('gather') as HTMLDivElement;
+const hintEl = document.getElementById('hint') as HTMLDivElement;
+
+for (const { job, label, hint } of JOB_BUTTONS) {
+  const b = document.createElement('button');
+  b.textContent = label; b.title = hint; b.dataset.job = job;
+  b.onclick = () => {
+    const targets = selectedUnits();
+    for (const u of targets) assignJob(u, job);
+    flashHint(hint);
+  };
+  jobsEl.appendChild(b);
+}
+for (const { kind, label } of GATHER_BUTTONS) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = () => { issueGatherOrder(kind); flashHint(`Gather ${kind}: gatherers head to the nearest ${kind} node`); };
+  gatherEl.appendChild(b);
+}
+let hintTimer = 0;
+function flashHint(text: string): void {
+  hintEl.textContent = text;
+  hintTimer = performance.now() + 5000;
+}
 
 // ---- sim step ----
 function step(dt: number): void {
-  // keyboard pan
   const pan = PAN_SPEED * dt / renderer.camera.zoom;
   if (keys.has('w') || keys.has('arrowup')) renderer.camera.y -= pan;
   if (keys.has('s') || keys.has('arrowdown')) renderer.camera.y += pan;
@@ -87,27 +263,49 @@ function step(dt: number): void {
   if (keys.has('d') || keys.has('arrowright')) renderer.camera.x += pan;
   renderer.camera.clamp(world);
 
-  for (const u of units) updateUnit(u, world, dt, events);
-  world.endTick(); // VISIBLE → EXPLORED
+  // Per-unit: jobs FSM picks targets, updateUnit applies movement + fog.
+  for (const u of units) {
+    // gatherers with no active order pick up their last gatherKind
+    updateJobs(u, world, buildings, resources, dt);
+    updateUnit(u, world, dt, events);
+  }
+  world.endTick();
 }
 
 // ---- HUD ----
 let hudTick = 0;
 function hud(): void {
   if (++hudTick % 15 !== 0) return;
-  const explored = world.fog.filter(f => f > 0).length;
+  const sel = selectedUnits();
   hudEl.textContent =
-    `seed ${seed} · ${world.width}x${world.height} · explored ${explored}/${world.width * world.height}\n` +
-    `units ${units.length} · speed ${engine.speed}x · ${engine.paused ? 'PAUSED' : 'running'}`;
+    `seed ${seed} · food ${resources.food | 0} · wood ${resources.wood | 0} · stone ${resources.stone | 0} · bone ${resources.bone | 0} · gold ${resources.gold | 0} · silver ${resources.silver | 0}\n` +
+    `units ${units.filter(u => u.alive).length} · selected ${sel.length} · speed ${engine.speed}x · ${engine.paused ? 'PAUSED' : 'running'}`;
+
+  // unit card: first selected unit's stats (original design until M9 panels)
+  const u = sel[0];
+  if (u) {
+    const s = u.stats, st: UnitState = u.state;
+    unitCardEl.innerHTML =
+      `<b>${u.kind.replace(/_/g, ' ')}</b> — job: <b>${st.job}</b> (${st.phase})<br>` +
+      `STR ${s.str} · SPD ${s.spd} · INT ${s.smarts} · SPI ${s.spirit} · ARM ${s.armor}` +
+      (st.carryAmount ? `<br>carrying ${st.carryAmount} ${st.carryKind}` : '');
+    unitCardEl.style.display = 'block';
+  } else {
+    unitCardEl.style.display = 'none';
+  }
+
+  if (hintTimer && performance.now() > hintTimer) {
+    hintTimer = 0;
+    hintEl.textContent = 'LMB select/box · RMB move · click a resource node to gather · Space pause · +/- speed';
+  }
 }
 
 const engine = new Engine(step, alpha => {
-  renderer.render(world, units, alpha, performance.now());
+  renderer.render(world, units, buildings, selected, alpha, performance.now());
   hud();
 });
 
-// expose for debugging/tests
-(window as any).__dow = { world, units, engine, renderer, seed, data };
+(window as any).__dow = { world, units, buildings, resources, selected, engine, renderer, seed, data };
 
 function frame(now: number): void { engine.frame(now); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);

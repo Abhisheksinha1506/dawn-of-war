@@ -3,23 +3,51 @@
 // Movement is tile-agnostic steering toward a target point.
 
 import { TILE, type World } from './world';
-import type { FactionId, Stats, Vec2 } from '../core/types';
+import type { FactionId, Job, ResourceKind, Stats, Vec2 } from '../core/types';
 
 let nextUnitId = 1;
 
+export type GatherPhase = 'idle' | 'toNode' | 'working' | 'toDropoff' | 'depositing';
+
+/** Per-unit job/behavior state (jobs.ts drives the FSM). */
+export interface UnitState {
+  job: Job;
+  phase: GatherPhase;
+  gatherKind: ResourceKind | null;
+  gatherNodeId: number | null;
+  carryKind: ResourceKind | null;
+  carryAmount: number;
+  workTimer: number;
+  targetBuildingId: number | null;
+}
+
+export function makeUnitState(): UnitState {
+  return {
+    job: 'none', phase: 'idle',
+    gatherKind: null, gatherNodeId: null,
+    carryKind: null, carryAmount: 0,
+    workTimer: 0, targetBuildingId: null,
+  };
+}
+
 export interface Unit {
   id: number;
-  kind: string;            // entity key, e.g. 'cromagnon_male' or 'scout'
+  kind: string;            // entity key, e.g. 'cromagnon_male'
   faction: FactionId;
   pos: Vec2;               // px
   target: Vec2 | null;     // px move destination
   speed: number;           // px per second
   sightRadius: number;     // tiles
   stats: Stats;
+  state: UnitState;
   alive: boolean;
 }
 
-export function makeUnit(kind: string, faction: FactionId, pos: Vec2, speed = 90, sightRadius = 4): Unit {
+export function makeUnit(
+  kind: string, faction: FactionId, pos: Vec2,
+  speed = 90, sightRadius = 4,
+  stats: Stats = { str: 4, spd: 5, smarts: 5, spirit: 4, armor: 0 },
+): Unit {
   return {
     id: nextUnitId++,
     kind, faction,
@@ -27,7 +55,8 @@ export function makeUnit(kind: string, faction: FactionId, pos: Vec2, speed = 90
     target: null,
     speed,
     sightRadius,
-    stats: { str: 4, spd: 5, smarts: 5, spirit: 4, armor: 0 },
+    stats,
+    state: makeUnitState(),
     alive: true,
   };
 }

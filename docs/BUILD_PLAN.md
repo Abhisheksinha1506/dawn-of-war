@@ -215,11 +215,13 @@ fog-of-war overlay.
 **Accept:** scroll/zoom a seeded map; fog reveals under a moving
 "scout" marker; `?seed=` reproduces identical map.
 
-### M2 — Units & jobs *(runnable: micromanage a tribe)*
+### M2 — Units & jobs ✅ DONE
 Unit entities, selection (click/drag-box/right-click), movement,
 five jobs functional, gather loop.
 **Accept:** select 4 units, assign Gatherer, they collect wood+stone+
 food to dropoffs; deselect/reselect works; jobs visible on unit card.
+*Status: done — gather FSM + site-seeking stubs for other jobs; combat
+HP/separation deferred to M6; interact/board orders deferred to M4/M5.*
 
 ### M3 — Economy & breeding *(runnable: grow a village)*
 Resources HUD, food surplus → breeding, hut birth, Parent idle at 0

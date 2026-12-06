@@ -32,7 +32,7 @@ export interface Stats {
 /** A tribesperson / creature / vehicle stat block. */
 export interface EntityDef {
   name: string;
-  str: number; spd: number | null; smarts: number; spirit: number; armor: number;
+  str: number; spd?: number | null; smarts: number; spirit: number; armor: number;
   food?: number;
   wood?: number; stone?: number; foodProduced?: number;
   weapons?: Record<string, number | { damage: number; practice: number }>;

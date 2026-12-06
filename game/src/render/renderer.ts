@@ -4,7 +4,9 @@
 
 import { TILE, type World } from '../sim/world';
 import type { Unit } from '../sim/unit';
-import { FOG_HIDDEN, FOG_EXPLORED, FOG_VISIBLE, type Terrain } from '../core/types';
+import type { Building } from '../sim/building';
+import { buildingCenter } from '../sim/building';
+import { FOG_HIDDEN, FOG_EXPLORED, FOG_VISIBLE, type Job, type Terrain } from '../core/types';
 
 export class Camera {
   x = 0; y = 0;          // world px at screen center
@@ -130,23 +132,32 @@ function drawNodeIcon(g: CanvasRenderingContext2D, kind: string, x: number, y: n
   g.restore();
 }
 
-function drawUnit(g: CanvasRenderingContext2D, u: Unit, cam: Camera, palette: { skin: string; cloth: string }): void {
+function drawUnit(g: CanvasRenderingContext2D, u: Unit, cam: Camera, palette: { skin: string; cloth: string }, selected: boolean): void {
   const p = cam.worldToScreen(u.pos.x, u.pos.y);
   const s = cam.zoom;
   g.save(); g.translate(p.x, p.y);
   // shadow
   g.fillStyle = 'rgba(0,0,0,0.3)';
   g.beginPath(); g.ellipse(0, 10 * s, 8 * s, 3 * s, 0, 0, Math.PI * 2); g.fill();
-  // body
-  g.fillStyle = palette.cloth;
+  // job-colored torso (original design)
+  const jobCol = JOB_COLORS[u.state.job];
+  g.fillStyle = jobCol ?? palette.cloth;
   g.fillRect(-5 * s, -6 * s, 10 * s, 14 * s);
   // head
   g.fillStyle = palette.skin;
   g.beginPath(); g.arc(0, -10 * s, 5 * s, 0, Math.PI * 2); g.fill();
-  // selected marker
-  if (u.target) {
-    g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 1;
-    g.beginPath(); g.arc(0, -2 * s, 11 * s, 0, Math.PI * 2); g.stroke();
+  // carry indicator
+  if (u.state.carryAmount > 0) {
+    g.fillStyle = '#e8d890';
+    g.fillRect(-3 * s, -16 * s, 6 * s, 4 * s);
+  }
+  // selection ring
+  if (selected) {
+    g.strokeStyle = '#7fd0ff'; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(0, 2 * s, 11 * s, 0, Math.PI * 2); g.stroke();
+  } else if (u.target) {
+    g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 1;
+    g.beginPath(); g.arc(0, -2 * s, 10 * s, 0, Math.PI * 2); g.stroke();
   }
   g.restore();
 }
@@ -156,6 +167,48 @@ const FACTION_COLORS: Record<string, { skin: string; cloth: string }> = {
   neanderthal: { skin: '#8a7a66', cloth: '#5c4a38' },
   saurian: { skin: '#6a7a4a', cloth: '#3e4a2e' },
 };
+
+/** Job indicator colors — original design (original UI icons absent). */
+const JOB_COLORS: Partial<Record<Job, string>> = {
+  gatherer: '#e0b040', builder: '#c07040', warrior: '#c04040',
+  guard: '#a05050', sentry: '#905050', thinker: '#5080c0',
+  worshipper: '#9050c0', parent: '#d06080', hero: '#f0d060',
+  shaman: '#60c0a0', zombie: '#608060',
+};
+
+function drawBuilding(g: CanvasRenderingContext2D, b: Building, cam: Camera): void {
+  const c = buildingCenter(b);
+  const p = cam.worldToScreen(c.x, c.y);
+  const s = cam.zoom;
+  const wPx = b.w * TILE * s, hPx = b.h * TILE * s;
+  // footprint
+  g.fillStyle = 'rgba(0,0,0,0.25)';
+  g.fillRect(p.x - wPx / 2 + 2 * s, p.y - hPx / 2 + 3 * s, wPx, hPx);
+  // body color by category
+  let col = '#8a7a5a';
+  if (b.kind.includes('totem') || b.kind.includes('altar') || b.kind.includes('temple')) col = '#7a5a8a';
+  else if (b.kind.includes('armory')) col = '#7a4a3a';
+  else if (b.kind.includes('carver')) col = '#6a5a3a';
+  else if (b.kind.includes('hut') || b.kind.includes('nest')) col = '#9a7a4a';
+  else if (b.kind === 'campfire') col = '#a04a2a';
+  else if (b.kind.includes('field') || b.kind.includes('corral') || b.kind.includes('hive')) col = '#5a7a3a';
+  else if (b.kind.includes('cistern')) col = '#4a6a8a';
+  g.fillStyle = col;
+  g.fillRect(p.x - wPx / 2, p.y - hPx / 2, wPx, hPx);
+  g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 1;
+  g.strokeRect(p.x - wPx / 2, p.y - hPx / 2, wPx, hPx);
+  // HP bar if damaged
+  if (b.hp < b.maxHp) {
+    g.fillStyle = '#300'; g.fillRect(p.x - wPx / 2, p.y - hPx / 2 - 6 * s, wPx, 3 * s);
+    g.fillStyle = '#a33'; g.fillRect(p.x - wPx / 2, p.y - hPx / 2 - 6 * s, wPx * (b.hp / b.maxHp), 3 * s);
+  }
+  // under-construction marker
+  if (!b.complete) {
+    g.fillStyle = '#fc3';
+    g.font = `${10 * s}px monospace`;
+    g.fillText('…', p.x - 3 * s, p.y + 4 * s);
+  }
+}
 
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
@@ -178,7 +231,7 @@ export class Renderer {
     this.camera.viewW = w; this.camera.viewH = h;
   }
 
-  render(world: World, units: Unit[], alpha: number, timeMs: number): void {
+  render(world: World, units: Unit[], buildings: Building[], selected: ReadonlySet<number>, alpha: number, timeMs: number): void {
     const { ctx, camera } = this;
     const w = this.canvas.width, h = this.canvas.height;
     ctx.fillStyle = '#0b0e12';
@@ -213,12 +266,20 @@ export class Renderer {
       drawNodeIcon(ctx, n.kind, n.x * TILE + TILE / 2, n.y * TILE + TILE / 2, nodeScale);
     }
 
+    // buildings (under units)
+    for (const b of buildings) {
+      const c = buildingCenter(b);
+      const fog = world.fog[world.idx(Math.floor(c.x / TILE), Math.floor(c.y / TILE))];
+      if (fog === FOG_HIDDEN) continue;
+      drawBuilding(ctx, b, cam);
+    }
+
     // units (interpolated toward target for smoothness)
     for (const u of units) {
       if (!u.alive) continue;
       const fogHere = world.fog[world.idx(Math.floor(u.pos.x / TILE), Math.floor(u.pos.y / TILE))];
       if (fogHere === FOG_HIDDEN) continue;
-      drawUnit(ctx, u, cam, FACTION_COLORS[u.faction] ?? FACTION_COLORS.cromagnon);
+      drawUnit(ctx, u, cam, FACTION_COLORS[u.faction] ?? FACTION_COLORS.cromagnon, selected.has(u.id));
     }
 
     ctx.restore();

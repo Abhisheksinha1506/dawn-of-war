@@ -107,7 +107,7 @@ describe('Save/load', () => {
     const w = new World(W, H, 21);
     const c = centerOf(w);
     const units = [makeUnit('scout', 'cromagnon', c, 100, 4)];
-    const data = serialize(w, units, { food: 10, wood: 10, stone: 10, bone: 0, gold: 0, silver: 0, mana: 0 });
+    const data = serialize(w, units, [], { food: 10, wood: 10, stone: 10, bone: 0, gold: 0, silver: 0, mana: 0 });
     const back = deserialize(JSON.stringify(data));
     expect(back.saveVersion).toBe(SAVE_VERSION);
     expect(back.seed).toBe(w.seed);

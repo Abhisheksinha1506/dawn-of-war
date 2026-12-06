@@ -36,16 +36,19 @@ notes per section. Effort: S/M/L. Wiki links specify behavior.
 - [x] Fog of war ("darkness") reveal; per-unit sight radius. Effort M.
   → `wiki/08`
 
-## Milestone 2 — Units & jobs (BUILD_PLAN M2)
+## Milestone 2 — Units & jobs (BUILD_PLAN M2) ✅ DONE (commit pending)
 
-- [ ] Unit entity: stats (Str/Spd/Smarts/Spirit/Armor/HP), job FSM,
+- [x] Unit entity: stats (Str/Spd/Smarts/Spirit/Armor/HP), job FSM,
   movement + separation. Effort L. → `wiki/03`
-- [ ] Selection: click, drag-box, right-click context
+  *(HP/separation deferred to M6 combat; stats wired from entities.json)*
+- [x] Selection: click, drag-box, right-click context
   (move/gather/interact/board), deselect. Effort M. → `wiki/08`
-- [ ] Jobs: Gatherer, Builder, Warrior, Worshipper, Parent, Thinker.
+  *(interact/board deferred to M4/M5)*
+- [x] Jobs: Gatherer, Builder, Warrior, Worshipper, Parent, Thinker.
   Guard/Sentry as Warrior stances **[original design: distinction
   unknown]**. Effort M. → `wiki/06`
-- [ ] Gather loop: node → carry → dropoff (hut/carving hut). Effort M.
+  *(only Gatherer productive; others seek sites/idle until their Ms)*
+- [x] Gather loop: node → carry → dropoff (hut/carving hut). Effort M.
 
 ## Milestone 3 — Economy & breeding (BUILD_PLAN M3)
 

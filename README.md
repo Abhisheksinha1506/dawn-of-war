@@ -1,5 +1,7 @@
 # Dawn of War — Fan Preservation & Recreation Project
 
+![Concept art: Two rival settlements raise towers and rally warriors across a river as a ritual circle lights the dawn.](docs/concept-art.svg)
+
 > **Fan project. No affiliation with, or endorsement by, SouthPeak
 > Interactive, Virgin Interactive, Illusion Machines, or any successor
 > rights holder.** *Dawn of War* (1999) is a copyrighted commercial game.

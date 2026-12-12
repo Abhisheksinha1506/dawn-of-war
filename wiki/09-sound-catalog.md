@@ -1,9 +1,6 @@
 # 9. Sound Catalog
 
-`DoW/SoundLevel.ini` (625 lines) defines **125 sound events**. Each section
-has `Sound Level` (0–?), `Active` (0/1), and `DEFINE(static)=<id>` mapping to
-a sound resource. Actual `.wav` files are absent, so only event names and
-levels survive. All entries **[stated]**.
+Each section has `Sound Level` (0–?), `Active` (0/1), and `DEFINE(static)=<id>` mapping to a sound resource. Actual `.wav` files are absent, so only event names and levels survive. All entries **[stated]**.
 
 ## Activation state
 
@@ -72,11 +69,6 @@ effect sound per ritual. [stated]
 ## Notes
 
 - `Active=0` marks disabled/unused events (54 total — see above).
-- The **demo** SoundLevel.ini is a 30-line cut-down that adds
-  `PATH(static)=` fields pointing into a developer build tree (project
-  directory named "Stoned"); absolute paths are redacted here. Retail and
-  rip SoundLevel.ini files are byte-identical and contain no PATH fields.
-  [stated]
 - `Sound Level` values observed: 10 (UI), 15 (most ambient/combat). Exact
   scale semantics [unknown].
 - 20 ritual sounds + 8 ritual names not in SoundLevel (Sacrifice, Reclaim,

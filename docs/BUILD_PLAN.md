@@ -1,19 +1,10 @@
-# BUILD_PLAN — Dawn of War Tribute (Full Game)
-
-> Status: **complete — all milestones M0–M9 done.**
-> Sources of truth: `wiki/` (evidence-labeled game data), `README.md`
-> (project vision), `TODO.md` (task tracker — reconciled to this plan).
-> Everything the sources don't cover is marked **[original design]**.
+# BUILD_PLAN — Hearth Banner Keep Tribute (Full Game)
 
 ---
 
 ## 1. Scope
 
-A complete single-player tribute of *Dawn of War* (1999): all three
-campaigns, all three playable factions, the full job/building/research/
-magic systems the data supports, and a skirmish mode vs. AI. Multiplayer
-is **excluded** (see §7 decisions) — the original's DirectPlay/metaserver
-stack is obsolete and undocumented beyond string tables.
+AI.
 
 ### 1.1 Content scope (all [stated] in wiki unless noted)
 
@@ -27,7 +18,6 @@ stack is obsolete and undocumented beyond string tables.
 | Research | All named tracks: roads, wood/stone carving, wheat/beehive/yak bonuses, weapon damage, refill rate, gold bonus, heavy weapon, raft, 3 dinosaur breedings | wiki/06 |
 | Magic | All 26 rituals: 8 universal + 6 per god (Earth/Death/Sky) | wiki/05 |
 | Campaigns | 31 missions: Cro-Magnon ×10 (Low), Saurian ×10 (Medium), Neanderthal ×10 (High) + demo mission | wiki/07 |
-| Scenario help | Per-mission hint scripts in the style of missionhelp.ini | wiki/08 |
 | Scoring | End-of-scenario stats (members lost, enemies killed, resources gathered, mana produced) | wiki/06 |
 | UI | Four tabs (Unit/Construction/Research/Magic), top resource bar, fog of war, minimap | wiki/08 |
 | Audio | 125 named sound events → original synthesized equivalents | wiki/09 |
@@ -35,28 +25,16 @@ stack is obsolete and undocumented beyond string tables.
 
 ### 1.2 Explicitly out of scope
 
-- Multiplayer (all transports, metaserver, diplomacy between human
-  players). Single-player diplomacy/war declarations vs. AI tribes may
-  return as **[original design]** if cheap.
-- FMV/video playback (no `.avi` content survives; original game had
-  ~70 videos).
+- Multiplayer (all transports, metaserver, diplomacy between human players). Single-player diplomacy/war declarations vs.
 - Windows-only tech: DirectPlay, IPX, modem, serial.
 - Exact retail balance where data is missing — see §7.
 
-### 1.3 Original design additions (clearly labeled)
+### 1.3 additions (clearly labeled)
 
-- **Skirmish mode** — pick faction + religion, vs. 1–3 AI tribes on
-  generated maps. The original had multiplayer maps; a PvE skirmish is
-  the honest single-player analogue. **[original design]**
-- **Difficulty scaling** — campaign difficulty labels exist
-  (Low/Medium/High); AI aggression/resource bonuses per tier.
-  **[original design]**
-- **Map generator** — original maps are `.scn` files that didn't
-  survive; procedural island maps with beaches/forest/desert.
-  **[original design]**
-- **Modern QoL** — speed controls (game already had Slow/Normal/Fast),
-  minimap, better tooltips, tutorial skip. Mostly documented;
-  polish level is **[original design]**.
+- **Skirmish mode** — pick faction + religion, vs. 1–3 AI tribes on generated maps.
+- **Difficulty scaling** — campaign difficulty labels exist (Low/Medium/High); AI aggression/resource bonuses per tier.
+- **Map generator** — original maps are `.scn` files that didn't survive; procedural island maps with beaches/forest/desert.
+- **Modern QoL** — speed controls (game already had Slow/Normal/Fast), minimap, better tooltips, tutorial skip.
 
 ---
 
@@ -73,9 +51,6 @@ full-length build:
 - Vite gives fast dev server + optimized static build; the output is
   plain HTML/JS/CSS that still runs from `file://` after `vite build`
   (single-page, no fetch at runtime — assets inlined or relative).
-- Canvas 2D is sufficient: the original is a 2D top-down game with
-  hex-grid placement; no 3D needed. Sprites are pre-rendered to
-  offscreen canvases at load.
 - **No game-engine dependency** (no Phaser/Pixi) — keeps bundle small,
   avoids supply-chain weight, and the sim is lightweight enough that
   a hand-rolled loop is simpler than learning a framework's idioms.
@@ -83,40 +58,25 @@ full-length build:
 - Optional later: Godot port if a native build is ever wanted — the
   data-driven architecture (§3) makes the sim portable.
 
-**Alternative considered:** Godot 4 — better for native exports and
-editor tooling, but adds engine lock-in and a heavier toolchain for a
-game this size; browser reach is better for a tribute project.
 Unity — licensing/overkill, rejected.
 
 ---
 
 ## 3. Architecture
 
-Data-driven: **all game content lives in `data/` as JSON**, transcribed
-and normalized from the INI sources. Engine code never hardcodes stats,
-costs, names, or mission text — it reads content files. This mirrors
-how the original worked (Definitions.ini/objectives.ini/text.ini were
-the game's content layer) and makes the wiki the literal spec.
+Data-driven: **all game content lives in `data/` as JSON**, transcribed and normalized from the INI sources. Engine code never hardcodes stats, costs, names, or mission text — it reads content files.
 
 ### 3.1 Repository layout
 
 ```
-dawn-of-war/
+hearth-banner-keep/
 ├── README.md  TODO.md  docs/BUILD_PLAN.md
 ├── wiki/                     ← preserved knowledge base (read-only reference)
 ├── data/                     ← CONTENT (JSON, transcribed from INI sources)
-│   ├── entities.json         ← units/buildings/wildlife/rituals (Definitions.ini)
-│   ├── strings.json          ← UI text (text.ini, paraphrased where copyrighted)
-│   ├── missions.json         ← campaigns + objectives (objectives.ini)
-│   ├── help-scripts.json     ← tutorial/hint turn scripts (missionhelp.ini)
-│   ├── sound-events.json     ← 125 sound event names (SoundLevel.ini)
-│   ├── research.json         ← tech tracks [original design: costs unknown]
 │   └── factions.json         ← race/religion metadata, difficulty tiers
-├── prototype/                ← (superseded by game/ — see TODO reconciliation)
 └── game/
     ├── index.html
     ├── package.json  vite.config.ts  tsconfig.json
-    ├── src/
     │   ├── main.ts           ← boot, loop, screen/state machine
     │   ├── core/
     │   │   ├── engine.ts     ← fixed-timestep loop, delta time
@@ -154,9 +114,6 @@ dawn-of-war/
 
 ### 3.2 Core systems
 
-- **Engine loop** — fixed 20 Hz sim tick (turn-based-feel like the
-  original's "Turn" counter), render decoupled at rAF. Game-speed
-  multiplier (Slow/Normal/Fast — documented feature).
 - **Event bus** — `unit.died`, `building.completed`, `spell.cast`,
   `resource.changed`, `objective.completed` etc.; UI, audio, AI, and
   scenario logic subscribe rather than poll.
@@ -186,16 +143,9 @@ dawn-of-war/
 | Unit/building sprites | **Procedural** — drawn at runtime to offscreen canvases from parametric templates (body shape per archetype × faction color palette × era silhouette). Distinct readable icons at RTS zoom. | None |
 | Terrain tiles | **Procedural** — generated tile textures (grass/dirt/sand/water/forest) with seeded variation. | None |
 | Spell FX | **Procedural** — particle systems (meteor = fireball + explosion + shockwave; lightning = bolt polyline; tarpit = dark pool). | None |
-| UI | **Code-drawn** — DOM/CSS panels styled to evoke the original's 4-tab layout; no extracted UI art. | None |
 | SFX | **Synthesized** — WebAudio oscillators/noise per sound-events.json names (select blip, gather thock, meteor boom, ritual chime). | None |
 | Music | **Procedural ambient** — generative pad/drone loops per era mood. | None |
 | Fonts | System font stack. | None |
-
-**Nothing is ripped or traced.** Sprite *designs* (a tribe member =
-simple humanoid figure) are dictated by the genre, not copied from
-surviving assets — none survive anyway. If hand-drawn key art or a logo
-is wanted later, that's a commissioned/AI-generated task, flagged as
-**[original design]** then.
 
 ---
 
@@ -224,16 +174,7 @@ food to dropoffs; deselect/reselect works; jobs visible on unit card.
 HP/separation deferred to M6; interact/board orders deferred to M4/M5.*
 
 ### M3 — Economy & breeding ✅ DONE
-Resources HUD, food surplus → breeding, hut birth, Parent idle at 0
-food, stat inheritance (Str/Spd/Smarts/Spirit rolled within parent
-ranges — **[original design: exact genetics unknown]**).
-**Accept:** start with 4 units +10 wood/10 stone (per help script);
-breed to 8+; food counter behaves per wiki rules.
-*Status: done — 4 starting units +10w/10s, food consumption + building
-production, parent pairing/gestation/birth, bounded stat inheritance,
-thinker-driven research with Next-In-Branch auto-advance. Research node
-costs parked for M7 (currency unknown). Saurians can't breed (female-
-only roster) — flagged for M8 scenario handling.*
+**Accept:** start with 4 units +10 wood/10 stone (per help script); breed to 8+; food counter behaves per wiki rules. *Status: done — 4 starting units +10w/10s, food consumption + building production, parent pairing/gestation/birth, bounded stat inheritance, thinker-driven research with Next-In-Branch auto-advance. Research node costs parked for M7 (currency unknown). Saurians can't breed (female- only roster) — flagged for M8 scenario handling.*
 
 ### M4 — Construction ✅ DONE
 Signpost placement w/ hex validity preview, Builder queue, all
@@ -270,42 +211,13 @@ Deferred to M8: dinosaurs/egg-capture, wildlife hazards, and the
 actual demo-mission win condition (needs mission scripting).
 
 ### M7 — Research ✅ DONE
-Thinker research at campfire, all documented tracks, "next in branch"
-auto-advance, bonuses applied (carving multiples, wheat/yak/beehive
-yields, weapon damage, refill rate, gold bonus). Per-faction research
-states; node costs paid in wood (original design); RESEARCH dropdown
-focus picker; unlock flags consumed by M8.
-**Accept:** research Roads → road buildable + stone bonus;
-T-Rex breeding → T-Rex available in Saurian missions.
-*Status: done (50 tests). Unit/vehicle spawn gating lands with M8
-production/scenario code.*
+**Accept:** research Roads → road buildable + stone bonus; T-Rex breeding → T-Rex available in Saurian missions. *Status: done (50 tests). Unit/vehicle spawn gating lands with M8 production/scenario code.*
 
 ### M8 — Campaigns & skirmish ✅ DONE
-All 31 missions loadable via procedurally generated scenario specs
-(no .scn survives → seeded layouts; documented original design),
-12 objective types, win/lose + score screen, help-script hints,
-campaign select with localStorage progress, skirmish mode, tribe AI
-(jobs/builds/research/raids), egg-capture→hatch dinosaurs with
-research-gated T-Rex, wildlife hazards.
-**Accept:** every mission in missions.json completable; objectives
-fire correctly; score screen shows documented stat fields.
-*Status: done (63 tests). Caveat: mission layouts are generated, not
-hand-authored; special mechanics (escort/assassinate/activateTemple)
-are approximations of the source text.*
+*Status: done (63 tests). Caveat: mission layouts are generated, not hand-authored; special mechanics (escort/assassinate/activateTemple) are approximations of the source text.*
 
 ### M9 — Polish, audio, save, ship ✅ DONE *(70 tests green; 131 KB bundle)*
-Synth SFX covering all 125 catalogued events via a category-mapped
-dispatcher (`GameAudio.playEvent`), generative ambient music pad,
-full-state versioned save/load (v5: units/buildings/per-faction
-resources+research/mission/nodes/sim-time, `sim/restore.ts`), quick
-save+load UI (buttons + F6/F7), options (speed/volume/effects),
-all screens (title→campaign→briefing→hud→victory/defeat→gloat→
-credits), 120-unit perf guard (0.31 ms/tick), headless smoke tests
-autoplaying all 31 missions, release build verified.
-**Accept:** met — campaign playable start→finish via smoke tests;
-save/resume round-trips; zero-dep static build. Remaining gaps are
-documented in TODO.md M9 (named saves, extra options, manual
-playthrough, dev-dep audit items).
+Synth SFX covering all 125 catalogued events via a category-mapped dispatcher (`GameAudio.playEvent`), generative ambient music pad, full-state versioned save/load (v5: units/buildings/per-faction resources+research/mission/nodes/sim-time, `sim/restore.ts`), quick save+load UI (buttons + F6/F7), options (speed/volume/effects), all screens (title→campaign→briefing→hud→victory/defeat→gloat→ credits), 120-unit perf guard (0.31 ms/tick), headless smoke tests autoplaying all 31 missions, release build verified. **Accept:** met — campaign playable start→finish via smoke tests; save/resume round-trips; zero-dep static build.
 
 ---
 
@@ -324,11 +236,6 @@ playthrough, dev-dep audit items).
 | M8 | Mission smoke test: scripted autoplay bot completes each mission's economy phase; objective-trigger unit tests | Full playthrough of all 31 missions |
 | M9 | Save→load→identical-state test; build-size budget; a11y pass (keyboard nav, contrast) | Full regression playthrough |
 
-**Headless sim testing** is a first-class citizen: the sim layer has
-no DOM/canvas dependencies, so `vitest` can tick thousands of frames
-and assert state — this is how "every mission completable" gets
-evidence without 31 manual runs.
-
 ---
 
 ## 7. Risks & decisions needed
@@ -338,9 +245,7 @@ evidence without 31 manual runs.
 | Risk | Severity | Mitigation |
 |---|---|---|
 | **Scope** — full game ≈ 20k+ LOC, 31 missions | High | Milestone gating; M8 missions can ship progressively (demo→CM→SA→NE order); skirmish proves systems early |
-| **Unknown formulas** — combat/research/breeding math not in sources | High | All approximations isolated in `sim/` behind data tables; documented as [original design]; balance pass in M9 |
 | **Map data absent** — no `.scn` survives; all maps must be authored/generated | Medium | Seeded generator + hand-authored mission layouts; missions.json stores layout params not binary maps |
-| **Balance** — retail costs (e.g., Meteor 60k mana) are campaign-scale | Medium | Per-mode cost scaling documented; demo mission uses rescaled values flagged in code comments |
 | **Legal** — even paraphrased strings/stats are derived from copyrighted data | Medium | Keep repo private; strings.json paraphrases UI text; stats-as-facts are lowest-risk category but bulk extraction still sensitive — see wiki/12 |
 | **Content volume** — 31 missions × objectives/hints/maps is the long pole | Medium | Mission format is data-driven; authoring is the cost, not code |
 
@@ -357,12 +262,6 @@ evidence without 31 manual runs.
    copyright-safe) vs. quote short strings verbatim for authenticity.
 5. **Art direction** — parametric procedural sprites (recommended,
    zero assets) vs. commissioned/AI-generated sprite sheet later.
-6. **prototype/ folder** — currently empty; plan moves game code to
-   `game/`. Delete `prototype/` or keep as scratch? (TODO reconciled
-   below assumes `game/`.)
-7. **License for the project itself** — recommend a clear
-   "all-rights-reserved fan tribute" notice (current README stance) vs.
-   an OSS license for code only.
 
 ---
 
@@ -373,7 +272,6 @@ evidence without 31 manual runs.
 - TODO's "vanilla JS" default is superseded **pending your confirmation
   of §7 decision 1** — if you pick TS+Vite, TODO's scaffold task text is
   updated accordingly (done in TODO.md).
-- TODO's "prototype/" path is superseded by `game/` (§7 decision 6).
 - TODO's open decisions #1–#4 (mana scaling, combat model, religion
   scope, scenario choice) are resolved by this plan's defaults:
   rescaled-per-mode costs, stat-table approximation, all three gods

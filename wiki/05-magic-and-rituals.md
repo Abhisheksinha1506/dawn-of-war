@@ -1,9 +1,6 @@
 # 5. Magic & Rituals
 
-Magic is the game's strategic layer: tribe members **worship** at religious
-buildings to generate **mana**, which is spent on rituals (spells and remote
-construction). All costs below are **[stated]** from
-`DoW/Definitions.ini` `RITUAL INFORMATION:1–26`.
+Magic is the game's strategic layer: tribe members **worship** at religious buildings to generate **mana**, which is spent on rituals (spells and remote construction).
 
 ## The three gods
 
@@ -14,7 +11,6 @@ construction). All costs below are **[stated]** from
 | **Death** | Saurian | Fire, plague, raising the dead, bone resource |
 
 Multiplayer can disable religions entirely ("No Earth/Sky/Death Allowed").
-[stated] text.ini 427–429, 458–460
 
 ## Mana economy
 
@@ -32,17 +28,10 @@ graph TD
     TP --> W
 ```
 
-- Totem Pole capacity **100 mana**, Altar **200**, Temple **1000**. [stated]
-  text.ini 484–486
-- "Only shamans can pray at temples, but they generate twice as much mana."
-  [stated] text.ini 477
+- Totem Pole capacity **100 mana**, Altar **200**, Temple **1000**.
 - "Bone or gold sacrificed at an altar generates 25 mana." [stated] key 476
 - The Sacrifice ritual yields mana equal to the victim's Spirit stat.
-  [stated] missionhelp.ini Turn 13
-- **Bone** becomes a resource late-game (Death god); **Gold** and **Silver**
-  appear as mineable magic resources. "Bone: 100 Mana", "Gold: 100 Mana"
-  strings suggest conversion rates. [stated] text.ini 175–176, 252–255
-  (exact mechanics [unknown])
+- **Bone** becomes a resource late-game (Death god); **Gold** and **Silver** appear as mineable magic resources. "Bone: 100 Mana", "Gold: 100 Mana" strings suggest conversion rates.
 
 ## All rituals (Release 1.2)
 
@@ -94,17 +83,13 @@ graph TD
 
 ## Spell mechanics notes [stated, from tutorial]
 
-- Spells have **mana costs** shown on hover; invalid targets show a red "X"
-  cursor. [stated] missionhelp.ini Turn 12
+- Spells have **mana costs** shown on hover; invalid targets show a red "X" cursor.
 - Cast spells visibly change the target's color as a status indicator.
   [stated] Turn 12
 - Lightning Bolt: "less effective against heavily armored units and
   buildings, but is more accurate than Meteor." [stated] Turn 14
 - Meteor: "usually destroys the unit it hits, but tends to be less accurate
   than Lightning Bolt." [stated] Turn 14
-- Eagle Sight "increases a tribe member's Smarts by their Spirit, which
-  increases the amount of darkness they can uncover." [stated] Turn 14 —
-  note "Eagle Site" typo in source; text.ini has "Eagle Sight".
 
 ## Version note [stated]
 
@@ -115,9 +100,4 @@ Costs above are **Release 1.2 (retail/rip)** values. The demo build
 
 ## Spell unlock progression [inferred from campaigns]
 
-Each campaign mission introduces new spells in roughly ascending mana-cost
-order: Meteor early (demo/Cromagnon 1–2), then utility (Water Walking,
-Lightning), then signature god spells (Volcano, Inferno, Tarpit, Geyser,
-Tornado). This suggests **research or scenario gating** unlocks rituals —
-the exact unlock mechanism is [unknown] (no research-cost fields survive for
-rituals).
+Each campaign mission introduces new spells in roughly ascending mana-cost order: Meteor early (demo/Cromagnon 1–2), then utility (Water Walking, Lightning), then signature god spells (Volcano, Inferno, Tarpit, Geyser, Tornado).

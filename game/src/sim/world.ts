@@ -1,6 +1,5 @@
 // World: tile map, seeded terrain generation, resource nodes,
 // fog-of-war grid. Pure sim — no DOM/canvas so vitest can run it headless.
-//
 // Terrain constraints honored here (wiki/08):
 //   wheat field → grass/dirt only; yak corral → most land; beehive → small footprint.
 // Map format of the original (.scn) is unknown (wiki/12) — generation is

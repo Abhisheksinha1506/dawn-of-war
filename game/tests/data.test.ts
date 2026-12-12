@@ -73,7 +73,7 @@ describe('content data files', () => {
   it('strings.json and credits.json are populated', () => {
     expect(strings.jobs.warrior).toBe('Warrior');
     expect(strings.manaNotes.temple).toContain('1000');
-    expect(credits.company).toBe('Illusion Machines, Inc.');
+    expect(credits.company).toBe('Original studio');
     expect(credits.sections.programming.length).toBe(4);
   });
 });

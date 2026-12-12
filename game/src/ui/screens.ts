@@ -119,8 +119,8 @@ export function showScreen(id: ScreenId, data: {
   switch (id) {
     case 'title': {
       const s = el(`<div class="dow-screen">
-        <h1>Dawn of War</h1>
-        <div class="sub">A fan tribute — tribe, magic, and dinosaur warfare.<br/>Unofficial; not affiliated with the original developers.</div>
+        <h1>Hearth Banner Keep</h1>
+        <div class="sub">Tribe, magic, and dinosaur warfare.<br/>Unofficial fan game.</div>
       </div>`);
       s.appendChild(btn('New Game', h.onNewGame));
       if (h.onContinue) s.appendChild(btn('Continue', h.onContinue));
@@ -237,13 +237,10 @@ export function showScreen(id: ScreenId, data: {
     case 'credits': {
       const s = el(`<div class="dow-screen"><h2>Credits</h2>
         <div class="sub" style="max-width:560px">
-        <b>Dawn of War — Tribute</b><br/><br/>
-        An unofficial fan-made tribute built from publicly archived game data.<br/>
-        All art, code, and audio are original. No copyrighted assets are used.<br/><br/>
-        Source material: community-documented INI data (see wiki/).<br/>
-        Not affiliated with Illusion Machines, SouthPeak, Virgin Interactive,
-        Relic Entertainment, or Sega.<br/><br/>
-        <i>Dawn of War™ is a trademark of its respective owners.</i>
+        <b>Hearth Banner Keep</b><br/><br/>
+        An unofficial, non-commercial fan project inspired by a 1999 strategy game.<br/>
+        Art, code, and audio here are new. Unit, building and mission data derive from that game's data files.<br/><br/>
+        Not affiliated with its creators, publishers or rights holders.
         </div></div>`);
       s.appendChild(btn('Back', () => showScreen('hud', { handlers: h })));
       r.appendChild(s); break;

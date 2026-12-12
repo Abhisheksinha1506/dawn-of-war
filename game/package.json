@@ -1,9 +1,9 @@
 {
-  "name": "dawn-of-war-tribute",
+  "name": "hearth-banner-keep",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Fan tribute to Dawn of War (1999) — original code, data-driven from wiki specs. Not affiliated with rights holders.",
+  "description": "Prehistoric real-time strategy game. Unofficial fan project.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

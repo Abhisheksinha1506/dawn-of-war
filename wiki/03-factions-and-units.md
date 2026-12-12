@@ -1,9 +1,6 @@
 # 3. Factions & Units
 
-All stats below are **[stated]** verbatim from `DoW/Definitions.ini`
-(Release 1.2). Stat scale meaning (e.g., what "BaseStrength=5" translates to
-in damage) is **[unknown]** — the engine code is absent. `PracticeTime` values
-appear to be research/learning durations in unspecified units. **[inferred]**
+Stat scale meaning (e.g., what "BaseStrength=5" translates to in damage) is **[unknown]** — the engine code is absent. `PracticeTime` values appear to be research/learning durations in unspecified units. **[inferred]**
 
 ## Tribesfolk (playable factions' units)
 
@@ -27,10 +24,6 @@ Notes:
   [stated]
 - **Shamans** have no dedicated weapon entries; they are casters/support.
   [inferred]
-- **Heroes** and **Zombie** variants exist in text.ini
-  (`Neanderthal Hero`, `Cromagnon Hero`, `Saurian Hero`, six zombie types)
-  but have **no stat blocks** in Definitions.ini — their stats are presumably
-  derived from base types plus rituals. [inferred] / partially [unknown]
 - `FoodNeeded=1` on all tribesfolk; `FoodNeeded=2` on T-Rex. [stated]
 
 ## Dinosaurs (Saurian-aligned)
@@ -67,8 +60,6 @@ Notes:
 - Towers have no `BaseSpeed` (static defense). [stated]
 - Golem has no Wood/Stone/FoodProduced fields in its block — cost may come
   from ritual/research data instead. [unknown]
-- "Rock Golem" appears in text.ini (key 221); the Golem is created via
-  Earth magic per the Neanderthal campaign. [inferred]
 
 ## Corpses / decay states
 

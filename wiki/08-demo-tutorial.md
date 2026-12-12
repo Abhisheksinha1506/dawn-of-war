@@ -1,15 +1,10 @@
 # 8. Scenario Help Scripts (missionhelp.ini)
 
-Two retail help files survive — `DoW/missionhelp.ini` and
-`rip/DoW/missionhelp.ini` are **byte-identical** — plus a different demo
-variant. All contain turn-triggered tutorial dialogs (`TurnN=<tick>`,
-`TextN=<string>`; retail notes turns must be ordered, IDs 0–19). Text below
-is **[stated]**; the retail file has **two sections**.
+All contain turn-triggered tutorial dialogs (`TurnN=<tick>`, `TextN=<string>`; retail notes turns must be ordered, IDs 0–19). Text below is **[stated]**; the retail file has **two sections**.
 
 ## Retail `[Help]` — Cro-Magnon Scenario 1 ("Training")
 
-Covers **Cro-Magnon mission 1** ("Be Fruitful and Multiply" — grow to 20
-tribesmen, per objectives.ini). Seven steps:
+Seven steps:
 
 | Turn | Topic | Key content |
 |---|---|---|
@@ -46,10 +41,6 @@ Differs from the demo-installer copy in wording and a few facts:
   "Next scenario" (demo-installer says "You win!" / Gloat-or-quit).
   [stated]
 
-Turn-by-turn retail `[DemoHelp]` summary (parallel to the demo-installer
-version documented previously — gather → research → breed → food
-buildings → warriors/rafts → weapons → worship/mana → spells → victory):
-
 | Turn | Topic |
 |---|---|
 | 1 | Become Parents first; 4 menu tabs incl. Magic (storm cloud) |
@@ -69,15 +60,13 @@ buildings → warriors/rafts → weapons → worship/mana → spells → victory
 | 8000 | Spell roles: Eagle Sight/Water Walking = allies; Lightning/Meteor = enemies |
 | 8700 | Victory condition + Gloat/Next scenario |
 
-## Demo-installer `missionhelp.ini`
+## Demo-installer `missionhelp`
 
 Contains **only** `[DemoHelp]` (16 steps, `Turn0=100` … `Turn15=8000`) —
 the version summarized in the earlier revision of this page. Notable
 differences from retail `[DemoHelp]`:
 
 - Turn numbering starts at 100 (retail at 1) and ends at 8000 (retail 8700).
-- Explicitly names "Meteor spell" as the demo objective in Turn 15 intro;
-  retail leaves the objective to objectives.ini.
 - Gives concrete numbers the retail text omits: totem "maximum of 100
   mana points", altar 200, temple 1000; Sacrifice = Spirit value;
   Reclaim = one-quarter resources; Create Hero/Shaman effects.

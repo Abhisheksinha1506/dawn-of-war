@@ -425,7 +425,7 @@ interface MissionRow {
 
 const CAMPAIGNS: Record<string, { title: string; faction: FactionId; difficulty: MissionSpec['difficulty']; missions: MissionRow[] }> = {
   demo: {
-    title: 'Dawn of War — Demo', faction: 'cromagnon', difficulty: 'demo',
+    title: 'Hearth Banner Keep — Demo', faction: 'cromagnon', difficulty: 'demo',
     missions: [{
       id: 'demo_1', name: 'Demo',
       objective: 'Learn to use the Meteor spell, and defeat the Neanderthals.',

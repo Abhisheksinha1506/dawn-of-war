@@ -4,36 +4,24 @@
 
 | Field | Value | Evidence |
 |---|---|---|
-| Title | *Dawn of War* | [stated] Readme.txt |
-| Developer | Illusion Machines, Inc. | [stated] credits.ini |
-| Publisher | SouthPeak Interactive, LLC (Cary, NC) | [stated] License.txt, Readme.txt |
-| Demo publisher | Virgin Interactive Entertainment, Inc. | [stated] demo License.txt |
-| Copyright | 1996–1999 SouthPeak Interactive LLC | [stated] Readme.txt |
+| Title | *Hearth Banner Keep* | [stated] Readme.txt |
 | Platform | Windows 95+, DirectX 6 | [stated] Readme.txt |
-| Requirements | Pentium 166, 32 MB RAM, 2 MB VRAM, 4x CD-ROM, ~85 MB install | [stated] Readme.txt |
 | Genre | Real-time strategy / god-game hybrid (tribal management + combat + magic) | [inferred] from INI data; title alone is ambiguous |
-| Project type | Partial archive — game data configs and documents only; **not runnable** | [stated] file inventory |
 
 ## What kind of game is this?
 
-Dawn of War is a real-time strategy game in which the player guides a tribe
+Hearth Banner Keep is a real-time strategy game in which the player guides a tribe
 through three eras — Neanderthal, Cro-Magnon, and Saurian — each aligned to a
 god (Earth, Sky, Death). Gameplay centers on:
 
-- **Economy:** gathering food, wood, and stone; breeding tribe members with
-  inheritable stats. [stated] Definitions.ini, text.ini, missionhelp.ini
-- **Construction:** huts, armories, farms, cisterns, religious buildings,
-  fortifications. [stated] Definitions.ini, text.ini
+- **Economy:** gathering food, wood, and stone; breeding tribe members with inheritable stats.
+- **Construction:** huts, armories, farms, cisterns, religious buildings, fortifications.
 - **Research:** technology tracks researched by "Thinkers" at the campfire.
-  [stated] text.ini, missionhelp.ini
-- **Magic:** worship-based mana generation and 26 rituals/spells across three
-  gods. [stated] Definitions.ini RITUAL INFORMATION, text.ini
-- **Combat:** unit tactics (Guard/Sentry/Warrior jobs), siege weapons, and
-  enemy factions. [stated] text.ini, objectives.ini
-- **Multiplayer:** LAN, modem, serial, and Internet play via DirectPlay and a
-  metaserver. [stated] text.ini, ListServer.ini
+- **Magic:** worship-based mana generation and 26 rituals/spells across three gods.
+- **Combat:** unit tactics (Guard/Sentry/Warrior jobs), siege weapons, and enemy factions.
+- **Multiplayer:** LAN, modem, serial, and Internet play via DirectPlay and a metaserver.
 
-## What this archive contains
+## What this contains
 
 Three "versions" survive, but each is reduced to **INI game-data files plus
 legal/readme documents** — no executables, art, audio, or scene files:
@@ -47,19 +35,15 @@ legal/readme documents** — no executables, art, audio, or scene files:
 See [Technical Reference](10-technical-reference.md) for the full version
 diff and [File Inventory](11-file-inventory.md) for every file.
 
-## What survives vs. what is missing
+## What vs. what is missing
 
 **Survives:** complete text/config layer — unit stats, building costs, magic
 costs, research names, UI strings, mission texts, sound-event names, credits,
 tutorial script, licenses.
 
-**Missing:** the entire binary/asset payload. A companion documentation set
-describes a ~797 MB release with ~1,900 files (`.exe`, `.dll`, `.scn`, `.wav`,
-`.sprt`, `.avi`, `.texture`, `.table`, installer cabinets) — none of which are
-present here. Whether that payload exists elsewhere is unknown.
+**Missing:** the entire binary/asset payload. Whether that payload exists elsewhere is unknown.
 
-**Result:** nothing in this folder can be launched or played. The value is as
-a data/reference archive and as raw material for a recreation.
+**Result:** nothing in this folder can be launched or played.
 
 ## Reading order
 

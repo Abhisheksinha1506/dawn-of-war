@@ -2,12 +2,12 @@
   "note": "Campaigns and missions transcribed from objectives.ini (Release 1.2). Text paraphrased/condensed; synopses preserve all factual content. Difficulty per text.ini 334-336.",
   "demo": {
     "id": "demo",
-    "title": "Dawn of War — Demo",
+    "title": "Hearth Banner Keep — Demo",
     "difficulty": "demo",
     "missions": [
       {
         "id": "demo_1",
-        "title": "Dawn of War",
+        "title": "Hearth Banner Keep",
         "name": "Demo",
         "objective": "Learn to use the Meteor spell, and defeat the Neanderthals.",
         "synopsis": "The tribe has built a strong village and raised a totem pole, but there can be no peace while the Neanderthals threaten them. The Neanderthals have built their village to the south, fortifying it with a stout fence and rock idols.",

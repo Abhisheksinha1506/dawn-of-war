@@ -1,8 +1,5 @@
 # 7. Campaign & Missions
 
-Three single-player campaigns exist in `objectives.ini` (Release 1.2), plus a
-one-mission demo. Difficulty mapping [stated, text.ini 334–336]:
-
 | Campaign | Difficulty | Missions |
 |---|---|---|
 | Cro-Magnon | Low | 10 |
@@ -10,14 +7,13 @@ one-mission demo. Difficulty mapping [stated, text.ini 334–336]:
 | Neanderthal | High | 10 |
 | Demo | — | 1 |
 
-All mission names, synopses, and objectives below are **[stated]** from
-`DoW/objectives.ini`. Map files themselves are absent.
+Map files themselves are absent.
 
 ## Demo
 
 | # | Name | Objective |
 |---|---|---|
-| 1 | Dawn of War (Demo) | Learn Meteor spell; defeat Neanderthals south of a totem-pole village |
+| 1 | Hearth Banner Keep (Demo) | Learn Meteor spell; defeat Neanderthals south of a totem-pole village |
 
 ## Cro-Magnon campaign (Sky god — Low difficulty)
 

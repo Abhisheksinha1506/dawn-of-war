@@ -1,1 +1,1 @@
-Fan preservation and recreation project for Dawn of War (1999): a sourced documentation wiki plus an original-code tribute RTS prototype reconstructing factions, economy, construction, and magic.
+Prehistoric real-time strategy: grow a tribe, build a village, research magic and outlast rival tribes.

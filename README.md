@@ -4,7 +4,7 @@
 
 Prehistoric real-time strategy: grow a tribe, build a village, research magic and outlast rival tribes.
 
-> Unofficial, non-commercial fan project inspired by an older game. It is not affiliated with or endorsed by that game's creators or rights holders.
+> Inspired by an older game. It is not affiliated with or endorsed by that game's creators or rights holders.
 
 **Play it:** https://hearth-banner-keep.vercel.app
 

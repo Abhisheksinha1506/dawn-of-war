@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Prehistoric real-time strategy game. Unofficial fan project.",
+  "description": "Prehistoric real-time strategy game.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

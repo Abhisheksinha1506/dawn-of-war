@@ -1,4 +1,4 @@
-# BUILD_PLAN — Hearth Banner Keep Tribute (Full Game)
+# BUILD_PLAN — Hearth Banner Keep (Full Game)
 
 ---
 

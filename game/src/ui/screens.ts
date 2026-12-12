@@ -120,7 +120,7 @@ export function showScreen(id: ScreenId, data: {
     case 'title': {
       const s = el(`<div class="dow-screen">
         <h1>Hearth Banner Keep</h1>
-        <div class="sub">Tribe, magic, and dinosaur warfare.<br/>Unofficial fan game.</div>
+        <div class="sub">Tribe, magic, and dinosaur warfare.</div>
       </div>`);
       s.appendChild(btn('New Game', h.onNewGame));
       if (h.onContinue) s.appendChild(btn('Continue', h.onContinue));
@@ -238,7 +238,7 @@ export function showScreen(id: ScreenId, data: {
       const s = el(`<div class="dow-screen"><h2>Credits</h2>
         <div class="sub" style="max-width:560px">
         <b>Hearth Banner Keep</b><br/><br/>
-        An unofficial, non-commercial fan project inspired by a 1999 strategy game.<br/>
+        Inspired by a 1999 strategy game.<br/>
         Art, code, and audio here are new. Unit, building and mission data derive from that game's data files.<br/><br/>
         Not affiliated with its creators, publishers or rights holders.
         </div></div>`);

@@ -1,4 +1,4 @@
-# TODO — Hearth Banner Keep Tribute
+# TODO — Hearth Banner Keep
 
 Prioritized task checklist. **`docs/BUILD_PLAN.md` is the authoritative
 spec** (scope, architecture, milestones M0–M9, risks); this file tracks

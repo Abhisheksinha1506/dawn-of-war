@@ -6,4 +6,3 @@ javascript
 retro-game
 rts
 strategy
-fan-game
